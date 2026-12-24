@@ -1,25 +1,27 @@
-// index.ts - Library entry point
+// index.ts - Library entry point (DOM-light core + hardware adapters; no View/Editor/CodeMirror)
 
 export * from "./Constants";
 export * from "./Utils";
 export * from "./Interfaces";
 export * from "./Model";
-export * from "./View";
-export * from "./Controller";
+export * from "./Core";
+export * from "./Engine";
+export * from "./Runtime";
+export * from "./RuntimeSettings";
+export * from "./RunLoop";
+export * from "./ProgramCompiler";
+export * from "./ProgramRunner";
+export * from "./ExecutionState";
+export * from "./SuspendedState";
+export * from "./InputLine";
+export * from "./SoundQueue";
+export * from "./MemoryStorage";
+export * from "./Controller0";
 export * from "./FileHandler";
-export * from "./FileSelect";
 export * from "./DiskImage";
-import "./Polyfills";
-export * from "./Sound";
-export * from "./Canvas";
-export * from "./TextCanvas";
-export * from "./NoCanvas";
-export * from "./Keyboard";
-export * from "./VirtualKeyboard";
 export * from "./Variables";
 export * from "./Diff";
-export * from "./Z80Disass";
-export * from "./cpcCharset";
+export * from "./Random";
 export * from "./BasicFormatter";
 export * from "./BasicLexer";
 export * from "./BasicParser";
@@ -28,14 +30,27 @@ export * from "./CodeGeneratorBasic";
 export * from "./CodeGeneratorJs";
 export * from "./CodeGeneratorToken";
 export * from "./CpcVm";
-export * from "./InputStack";
-export * from "./NodeAdapt";
+export * from "./CpcVmRsx";
 export * from "./RsxAmsdos";
-export * from "./RsxCpcLoco";
+export * from "./RsxCpcBasic";
+export { RsxCpcBasic as RsxCpcLoco } from "./RsxCpcBasic";
 export * from "./Snapshot";
 export * from "./ZipFile";
+export * from "./NullCanvas";
 export * from "./Debugger";
 export * from "./DebuggerTypes";
 export * from "./Evaluator";
+export * from "./BasicSession";
 
-// We don't export CpcLoco class anymore as it was the app entry point.
+// Lightweight browser hardware adapters (no View/CodeMirror dependencies)
+export * from "./ui/UiConstants";
+export type { CanvasCharsetType, CanvasOptions, ICanvas, IController } from "./ui/UiInterfaces";
+export * from "./ui/UiUtils";
+export * from "./ui/cpcCharset";
+export * from "./ui/CrtcScreen";
+export * from "./ui/Canvas";
+export * from "./ui/NoCanvas";
+export * from "./ui/Keyboard";
+export * from "./ui/Sound";
+export * from "./ui/InputStack";
+export * from "./ui/Z80Disass";

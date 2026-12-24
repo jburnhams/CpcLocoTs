@@ -1,5 +1,26 @@
 {
   "extends": "./tsconfig.json",
   "include": ["src/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "tests", "node_modules", "dist", "build", "docs-dist"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/ui/index.ts",
+    "src/ui/UI.ts",
+    "src/ui/View.ts",
+    "src/ui/Editor.ts",
+    "src/ui/BasicLanguage.ts",
+    "src/ui/Controller.ts",
+    "src/ui/UiController.ts",
+    "src/ui/CommonEventHandler.ts",
+    "src/ui/FileSelect.ts",
+    "src/ui/DragElement.ts",
+    "src/ui/ExecutionControls.ts",
+    "src/ui/BrowserHost.ts",
+    "src/ui/TextCanvas.ts",
+    "src/ui/VirtualKeyboard.ts",
+    "tests",
+    "node_modules",
+    "dist",
+    "build",
+    "docs-dist"
+  ]
 }

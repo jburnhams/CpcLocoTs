@@ -4,9 +4,10 @@
 import { describe, test, expect, beforeAll, beforeEach } from 'vitest';
 import { Utils } from "../../src/Utils";
 import { CpcVm, CpcVmOptions, FileMeta } from "../../src/CpcVm";
-import { ICanvas, VmInputParas } from "../../src/Interfaces";
-import { Keyboard } from "../../src/Keyboard";
-import { Sound } from "../../src/Sound";
+import { ICanvasVm, VmInputParas } from "../../src/Interfaces";
+import { Keyboard } from "../../src/ui/Keyboard";
+import { Random } from "../../src/Random";
+import { Sound } from "../../src/ui/Sound";
 import { Variables } from "../../src/Variables";
 
 type TestFunctionInputType = string | number | undefined;
@@ -108,8 +109,8 @@ const allTests: AllTestsType = {
 	},
 	call: {
 		"0 ": "",
-		"0xbb00": "resetCpcKeysExpansions: , clearInput: , resetExpansionTokens: , resetSpeedKey:",
-		"0xbb03": "clearInput: , resetExpansionTokens: , resetSpeedKey:",
+		"0xbb00": "resetCpcKeysExpansions: , clearInput: , resetExpansionTokens: , resetKeyRepeat:",
+		"0xbb03": "clearInput: , resetExpansionTokens: , resetKeyRepeat:",
 		"0xbb06": "getKeyFromBuffer:",
 		"0xbb0c": 'putKeyInBuffer:"\\u0000",true',
 		"0xbb0c,1,1,1,1,1,1,1,1,1": 'putKeyInBuffer:"\\t",true',
@@ -858,8 +859,8 @@ const allTests: AllTestsType = {
 		"0 ": 'CpcVm: Type mismatch in 0: LEN 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	},
 	lineInput: {
-		'0,undefined,"? ","a$"': 'printChar:63,0,0,1,0,false , printChar:32,1,0,1,0,false , drawCursor:2,0,1,0 , drawCursor:2,0,1,0 -- abc1,7,e -- {"_key":"stop","reason":"waitInput","priority":45,"paras":{"command":"lineinput","stream":0,"message":"? ","noCRLF":null,"input":"abc1,7,e","line":0}} -- {"_key":"win0","pos":2}',
-		'7,undefined,"? ","a$"': 'printChar:63,0,0,1,0,false , printChar:32,1,0,1,0,false , drawCursor:2,0,1,0 , drawCursor:2,0,1,0 -- abc1,7,e -- {"_key":"stop","reason":"waitInput","priority":45,"paras":{"command":"lineinput","stream":7,"message":"? ","noCRLF":null,"input":"abc1,7,e","line":0}} -- {"_key":"win7","pos":2}',
+		'0,undefined,"? ","a$"': 'printChar:63,0,0,1,0,false , printChar:32,1,0,1,0,false , drawCursor:2,0,1,0 , drawCursor:2,0,1,0 -- abc1,7,e -- {"_key":"stop","reason":"waitInput","priority":45,"paras":{"command":"lineinput","stream":0,"message":"? ","noCRLF":null,"input":"abc1,7,e","line":0}} -- {"_key":"win0","vpos":1}',
+		'7,undefined,"? ","a$"': 'printChar:63,0,0,1,0,false , printChar:32,1,0,1,0,false , drawCursor:2,0,1,0 , drawCursor:2,0,1,0 -- abc1,7,e -- {"_key":"stop","reason":"waitInput","priority":45,"paras":{"command":"lineinput","stream":7,"message":"? ","noCRLF":null,"input":"abc1,7,e","line":0}} -- {"_key":"win7","vpos":1}',
 		'6.4,";","? ","a$"': 'printChar:63,0,0,1,0,false , printChar:32,1,0,1,0,false , drawCursor:2,0,1,0 , drawCursor:2,0,1,0 -- abc1,7,e -- {"_key":"stop","reason":"waitInput","priority":45,"paras":{"command":"lineinput","stream":6,"message":"? ","noCRLF":";","input":"abc1,7,e","line":0}} -- {"_key":"win6","pos":2}',
 		"8 ": "I am the printer!",
 		'0,";","? ","a$"': 'printChar:63,0,0,1,0,false , printChar:32,1,0,1,0,false , drawCursor:2,0,1,0 , drawCursor:2,0,1,0 -- abc1,7,e -- {"_key":"stop","reason":"waitInput","priority":45,"paras":{"command":"lineinput","stream":0,"message":"? ","noCRLF":";","input":"abc1,7,e","line":0}} -- {"_key":"win0","pos":2}',
@@ -1459,10 +1460,10 @@ const allTests: AllTestsType = {
 		"0,1": 'CpcVm: Type mismatch in 0: RIGHT$ 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	},
 	rnd: {
-		"-1 ": "0.000007826369259425611",
-		"0 ": "0.00000782636925942561",
-		"2 ": "0.000007826369259425611",
-		"": "0.000007826369259425611",
+		"-1 ": "random: -- 0.5",
+		"0 ": "random: -- 0.5",
+		"2 ": "random: -- 0.5",
+		"": "random: -- 0.5",
 		'""': 'CpcVm: Type mismatch in 0: RND  -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	},
 	round: {
@@ -1579,9 +1580,9 @@ const allTests: AllTestsType = {
 		"1,256": 'CpcVm: Improper argument in 0: SPEED INK 256 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}'
 	},
 	speedKey: {
-		"10,10": "setSpeedKey:10,10",
-		"1,1": "setSpeedKey:1,1",
-		"255,255": "setSpeedKey:255,255",
+		"10,10": "setKeyRepeat:10,10",
+		"1,1": "setKeyRepeat:1,1",
+		"255,255": "setKeyRepeat:255,255",
 		"": 'CpcVm: Type mismatch in 0: SPEED KEY undefined -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		'""': 'CpcVm: Type mismatch in 0: SPEED KEY  -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
 		"0,1": 'CpcVm: Improper argument in 0: SPEED KEY 0 -- {"_key":"stop","reason":"error","priority":50,"paras":{}}',
@@ -2284,14 +2285,14 @@ const lastTestFunctions: Record<string, TestFunctionInputType[]>[] = [], // esli
 				resetExpansionTokens: args
 			});
 		},
-		resetSpeedKey: function (...args) {
+		resetKeyRepeat: function (...args) {
 			lastTestFunctions.push({
-				resetSpeedKey: args
+				resetKeyRepeat: args
 			});
 		},
-		setSpeedKey: function (...args) {
+		setKeyRepeat: function (...args) {
 			lastTestFunctions.push({
-				setSpeedKey: args
+				setKeyRepeat: args
 			});
 		},
 		setCpcKeyExpansion: function (...args) {
@@ -2414,10 +2415,23 @@ const lastTestFunctions: Record<string, TestFunctionInputType[]>[] = [], // esli
 	} as Variables;
 
 
+const mockRandom = {
+	init: function (..._args: unknown[]) {
+		// empty
+	},
+	random: function () {
+		lastTestFunctions.push({
+			random: []
+		});
+		return 0.5;
+	}
+} as unknown as Random;
+
 function createCpcVm() {
 	const options: CpcVmOptions = {
 		canvas: mockCanvas,
 		keyboard: mockKeyboard,
+		random: mockRandom,
 		sound: mockSound,
 		variables: mockVariables,
 		quiet: true
@@ -3054,13 +3068,7 @@ describe("CpcVm: Tests", () => {
 			return String(cpcVm.right$.apply(cpcVm, input));
 		},
 		rnd: function (cpcVm: CpcVm, input: TestFunctionInputType[]) {
-			let result = String(cpcVm.rnd.apply(cpcVm, input));
-
-			if (input[0] === 0) {
-				result = result.substring(0, result.length - 1); // IE: remove last digit, on IE11 it is 4, otherwise 5
-			}
-
-			return result;
+			return String(cpcVm.rnd.apply(cpcVm, input));
 		},
 		round: function (cpcVm: CpcVm, input: TestFunctionInputType[]) {
 			return String(cpcVm.round.apply(cpcVm, input));
@@ -3413,6 +3421,7 @@ describe("CpcVm: vm functions", function () {
 		const config: CpcVmOptions = {
 			canvas: mockCanvas,
 			keyboard: mockKeyboard,
+			random: new Random(false),
 			sound: mockSound,
 			variables: mockVariables,
 			quiet: true
@@ -3425,7 +3434,7 @@ describe("CpcVm: vm functions", function () {
 		const minimalCanvas = {
 			reset: () => undefined,
 			setOptions: (..._args) => undefined
-		} as ICanvas,
+		} as ICanvasVm,
 			minimalKeyboard = {
 				reset: () => undefined
 			} as Keyboard,
@@ -3436,6 +3445,7 @@ describe("CpcVm: vm functions", function () {
 			cpcVm = new CpcVm({
 				canvas: minimalCanvas,
 				keyboard: minimalKeyboard,
+				random: new Random(false),
 				sound: minimalSound,
 				variables: minimalVariables
 			});

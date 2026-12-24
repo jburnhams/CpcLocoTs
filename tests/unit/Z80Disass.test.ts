@@ -2,7 +2,7 @@
 
 import { describe, test, expect, beforeAll } from 'vitest';
 import { Utils } from "../../src/Utils";
-import { Z80Disass } from "../../src/Z80Disass";
+import { Z80Disass } from "../../src/ui/Z80Disass";
 
 /* eslint-disable quote-props */
 const allTests: Record<string, Record<string, string>> = {

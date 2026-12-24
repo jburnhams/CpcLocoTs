@@ -1,13 +1,13 @@
 // CodeGeneratorBasic.ts - Code Generator for BASIC (for testing, pretty print?)
 // (c) Marco Vieth, 2019
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 //
 
-import { Utils, CustomError } from "./Utils";
+import { Utils } from "./Utils";
 import { BasicLexer } from "./BasicLexer";
 import { BasicParser, ParserNode } from "./BasicParser"; // BasicParser just for keyword definitions
-import { IOutput } from "./Interfaces";
+import type { CustomError, IOutput } from "./Interfaces";
 
 interface CodeGeneratorBasicOptions {
 	lexer: BasicLexer
@@ -41,6 +41,12 @@ export class CodeGeneratorBasic {
 
 	setOptions(options: Partial<CodeGeneratorBasicOptions>): void {
 		Object.assign(this.options, options);
+	}
+
+	generatePretty(input: string, keepWhiteSpace: boolean, keepBrackets: boolean, keepColons: boolean): IOutput {
+		this.options.lexer.setOptions({ keepWhiteSpace });
+		this.options.parser.setOptions({ keepTokens: true, keepBrackets, keepColons, keepDataComma: true });
+		return this.generate(input);
 	}
 
 	private static readonly combinedKeywords: Record<string, string> = {
@@ -470,7 +476,7 @@ export class CodeGeneratorBasic {
 			value += node.value;
 		}
 
-		let right = "";
+		let right: string;
 
 		if (node.right) {
 			right = this.parseNode(node.right);
@@ -659,6 +665,3 @@ export class CodeGeneratorBasic {
 		return out;
 	}
 }
-
-
-

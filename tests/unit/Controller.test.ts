@@ -1,117 +1,111 @@
-
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Controller } from '../../src/Controller';
-import { Model } from '../../src/Model';
-import { View } from '../../src/View';
-import { ModelPropID, ViewID } from '../../src/Constants';
-import { CodeGeneratorJs } from '../../src/CodeGeneratorJs';
+import { Engine } from '../../src/Engine';
+import { Controller } from '../../src/ui/Controller';
+import { View } from '../../src/ui/View';
+import { ModelPropID } from '../../src/Constants';
+import { createTestConfig } from '../utils/createTestConfig';
 
-// Mock View module
-vi.mock('../../src/View', () => {
+function createMockView() {
     return {
-        View: {
-            getElementById1: vi.fn(() => {
-                 const el = document.createElement('div');
-                 return el;
-            }),
-            getElementByIdAs: vi.fn(() => document.createElement('div')),
-        }
-    };
-});
+        getAreaValue: vi.fn(() => ''),
+        setAreaValue: vi.fn(),
+        setAreaScrollTop: vi.fn(),
+        setAreaSelection: vi.fn(),
+        setSelectValue: vi.fn(),
+        getSelectValue: vi.fn(() => ''),
+        setSelectOptions: vi.fn(),
+        setSelectTitleFromSelectedOption: vi.fn(),
+        setHidden: vi.fn(),
+        getHidden: vi.fn(() => true),
+        getInputChecked: vi.fn(() => false),
+        setInputChecked: vi.fn(),
+        getInputValue: vi.fn(() => ''),
+        setInputValue: vi.fn(),
+        setDisabled: vi.fn(),
+        addFileSelectHandler: vi.fn(),
+        addEventListenerById: vi.fn(),
+        removeEventListenerById: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        fnAttachPointerEvents: vi.fn(() => ({ down: 'pointerdown', move: 'pointermove', up: 'pointerup', cancel: 'pointercancel', out: 'pointerout', type: 'pointer' })),
+        fnDetachPointerEvents: vi.fn(),
+        toggleClass: vi.fn(),
+        setAreaInputList: vi.fn(),
+        getSelectOptions: vi.fn(() => []),
+        setFocus: vi.fn(),
+        setBlur: vi.fn(),
+        setEditorChangeHandler: vi.fn(),
+        refreshAreaEditor: vi.fn(),
+    } as unknown as View;
+}
 
 describe('Controller Unit Tests', () => {
     let controller: Controller;
-    let mockModel: any;
-    let mockView: any;
+    let engine: Engine;
+    let mockView: View;
 
     beforeEach(() => {
-        // Mock AudioContext for Sound class
+        document.body.innerHTML = '<div id="cpcArea"><canvas id="cpcCanvas"></canvas><div id="textText"></div><div id="noCanvas"></div></div><div id="dropZone"></div><input id="fileInput" type="file">';
         vi.stubGlobal('AudioContext', vi.fn().mockImplementation(() => ({
             createGain: vi.fn(() => ({ connect: vi.fn(), gain: { value: 0 } })),
             createOscillator: vi.fn(() => ({ connect: vi.fn(), start: vi.fn(), stop: vi.fn() })),
+            createChannelMerger: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
             destination: {},
             currentTime: 0,
             state: 'suspended',
             resume: vi.fn().mockResolvedValue(undefined),
             suspend: vi.fn().mockResolvedValue(undefined),
+            close: vi.fn().mockResolvedValue(undefined),
             onstatechange: null
         })));
 
-        // Mock Model
-        mockModel = {
-            getProperty: vi.fn((prop) => {
-                if (prop === ModelPropID.canvasType) return 'none';
-                if (prop === ModelPropID.basicVersion) return 'BP 1.0';
-                if (prop === ModelPropID.showCpc) return false;
-                if (prop === ModelPropID.sound) return false;
-                if (prop === ModelPropID.dragElements) return false;
-                if (prop === ModelPropID.speed) return 100; // default speed
-                if (prop === ModelPropID.trace) return false;
-                if (prop === ModelPropID.debugMode) return false;
-                return undefined;
-            }),
-            getAllProperties: vi.fn(() => ({})),
-        };
-
-        // Mock View Instance
-        mockView = {
-            getAreaValue: vi.fn(),
-            setSelectValue: vi.fn(),
-            setHidden: vi.fn(),
-            setSelectOptions: vi.fn(),
-            getInputChecked: vi.fn(),
-            addFileSelectHandler: vi.fn(),
-            setDisabled: vi.fn(),
-            setAreaValue: vi.fn(),
-            addEventListenerById: vi.fn(),
-            removeEventListenerById: vi.fn(),
-        };
-
-        controller = new Controller(mockModel as Model, mockView as View);
+        engine = new Engine(createTestConfig({
+            canvasType: 'none',
+            basicVersion: '1.1',
+            showCpc: false,
+            sound: false,
+            speed: 100,
+            trace: false,
+            debugMode: false
+        }));
+        mockView = createMockView();
+        controller = new Controller(engine, mockView);
     });
 
     afterEach(() => {
+        controller?.dispose();
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     it('should initialize correctly', () => {
         expect(controller).toBeDefined();
         expect(controller.getVm()).toBeDefined();
         expect(controller.getDebugger()).toBeDefined();
+        expect(controller.getRuntime()).toBeDefined();
     });
 
     it('should update speed correctly', () => {
-        // Test initial speed setup (default 100 -> initialLoopTimeout should be 0)
-        // Controller constructor calls fnSpeed().
-        // speed 100 => 1000 - 100*10 = 0.
-        // We can check private property 'initialLoopTimeout' if we cast to any,
-        // or ensure no error is thrown.
         expect((controller as any).initialLoopTimeout).toBe(0);
-
-        // Change speed
-        mockModel.getProperty.mockImplementation((prop: string) => {
-            if (prop === ModelPropID.speed) return 50;
-            return 100; // Fallback or other defaults if needed, though only speed is called here
-        });
-
+        engine.core.getModel().setProperty(ModelPropID.speed, 50);
         controller.fnSpeed();
-        // 1000 - 50*10 = 500
         expect((controller as any).initialLoopTimeout).toBe(500);
     });
 
     it('should update trace option', () => {
-        // Initial state
-        const codeGen: CodeGeneratorJs = (controller as any).codeGeneratorJs;
+        const codeGen = (controller.getRuntime() as any).codeGeneratorJs;
         expect(codeGen.getOptions().trace).toBe(false);
-
-        // Change trace
-        mockModel.getProperty.mockImplementation((prop: string) => {
-             if (prop === ModelPropID.trace) return true;
-             return undefined;
-        });
-
+        engine.core.getModel().setProperty(ModelPropID.trace, true);
         controller.fnTrace();
         expect(codeGen.getOptions().trace).toBe(true);
+    });
+
+    it('should update debugMode option', () => {
+        const codeGen = (controller.getRuntime() as any).codeGeneratorJs;
+        expect(codeGen.getOptions().debug).toBe(false);
+        engine.core.getModel().setProperty(ModelPropID.debugMode, true);
+        controller.fnDebugMode();
+        expect(codeGen.getOptions().debug).toBe(true);
     });
 
     it('should dispose debugger when disposed', () => {

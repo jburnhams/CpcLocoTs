@@ -37,9 +37,9 @@ describe("Model: Properties", () => {
 
 		expect(Object.keys(allProperties).join(" ")).toBe("p1");
 
-		expect(model.getProperty(prop1)).toBe("v1");
-		expect(model.getProperty(prop2)).toBe("v2");
-		expect(model.getProperty(convId(""))).toBeUndefined();
+		expect((model.getAllProperties() as Record<string, unknown>)[prop1]).toBe("v1");
+		expect((model.getAllProperties() as Record<string, unknown>)[prop2]).toBe("v2");
+		expect((model.getAllProperties() as Record<string, unknown>)[convId("")]).toBeUndefined();
 
 		allProperties = model.getAllProperties();
 		expect(Object.keys(allProperties).join(" ")).toBe("p1 p2");
@@ -47,10 +47,10 @@ describe("Model: Properties", () => {
 		expect(allProperties.p2).toBe("v2");
 
 		model.setProperty(prop1, "v1.2");
-		expect(model.getProperty(prop1)).toBe("v1.2");
+		expect((model.getAllProperties() as Record<string, unknown>)[prop1]).toBe("v1.2");
 
 		model.setProperty(prop3, "v3");
-		expect(model.getProperty(prop3)).toBe("v3");
+		expect((model.getAllProperties() as Record<string, unknown>)[prop3]).toBe("v3");
 
 		allProperties = model.getAllProperties();
 		expect(Object.keys(allProperties).join(" ")).toBe("p1 p2 p3");

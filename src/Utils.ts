@@ -1,99 +1,15 @@
-// Utils.ts - Utililities for CpcLoco
+// Utils.ts - Utililities for CPCBasic
 // (c) Marco Vieth, 2019
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 
-export interface CustomError extends Error {
-	value: string
-	pos: number
-	len?: number,
-	line?: number | string
-	hidden?: boolean
-	shortMessage?: string
-	errCode?: number
-}
-
-const Polyfills = (typeof window !== "undefined" && window.Polyfills) ? window.Polyfills : (globalThis as any).Polyfills;
-
+import type { CustomError, Diagnostic } from "./Interfaces";
 export class Utils {
 	static debug = 0;
-	static console = (typeof Polyfills !== "undefined" && Polyfills.console) ? Polyfills.console : (typeof window !== "undefined" ? window.console : globalThis.console);
+	static console = console;
 
-	private static fnLoadScriptOrStyle(script: HTMLScriptElement | HTMLLinkElement, fnSuccess: (url: string, key: string) => void, fnError: (url: string, key: string) => void) {
-		// inspired by https://github.com/requirejs/requirejs/blob/master/require.js
-		let ieTimeoutCount = 3; // IE timeout count
-		const onScriptLoad = function (event: Event) {
-			const type = event.type, // "load" or "error"
-				node = (event.currentTarget || event.srcElement) as HTMLScriptElement | HTMLLinkElement,
-				fullUrl = (node as HTMLScriptElement).src || (node as HTMLLinkElement).href, // src for script, href for link
-				key = node.getAttribute("data-key") as string;
-
-			if (Utils.debug > 1) {
-				Utils.console.debug("onScriptLoad:", type, fullUrl, key);
-			}
-			node.removeEventListener("load", onScriptLoad, false);
-			node.removeEventListener("error", onScriptLoad, false);
-
-			if (type === "load") {
-				fnSuccess(fullUrl, key);
-			} else {
-				fnError(fullUrl, key);
-			}
-		},
-			onScriptReadyStateChange = function (event?: Event) { // for old IE8
-				const node = (event ? (event.currentTarget || event.srcElement) : script) as HTMLScriptElement | HTMLLinkElement,
-					fullUrl = (node as HTMLScriptElement).src || (node as HTMLLinkElement).href, // src for script, href for link
-					key = node.getAttribute("data-key") as string,
-					node2 = node as any;
-
-				if (node2.detachEvent) {
-					node2.detachEvent("onreadystatechange", onScriptReadyStateChange);
-				}
-
-				if (Utils.debug > 1) {
-					Utils.console.debug("onScriptReadyStateChange: " + fullUrl);
-				}
-				// check also: https://stackoverflow.com/questions/1929742/can-script-readystate-be-trusted-to-detect-the-end-of-dynamic-script-loading
-				if (node2.readyState !== "loaded" && node2.readyState !== "complete") {
-					if (node2.readyState === "loading" && ieTimeoutCount) {
-						ieTimeoutCount -= 1;
-						const timeout = 200; // some delay
-
-						Utils.console.error("onScriptReadyStateChange: Still loading: " + fullUrl + " Waiting " + timeout + "ms (count=" + ieTimeoutCount + ")");
-						setTimeout(function () {
-							onScriptReadyStateChange(); // check again
-						}, timeout);
-					} else {
-						// ieTimeoutCount = 3;
-						Utils.console.error("onScriptReadyStateChange: Cannot load file " + fullUrl + " readystate=" + node2.readyState);
-						fnError(fullUrl, key);
-					}
-				} else {
-					fnSuccess(fullUrl, key);
-				}
-			};
-
-		if ((script as any).readyState) { // old IE8
-			ieTimeoutCount = 3;
-			(script as any).attachEvent("onreadystatechange", onScriptReadyStateChange);
-		} else { // Others
-			script.addEventListener("load", onScriptLoad, false);
-			script.addEventListener("error", onScriptLoad, false);
-		}
-		document.getElementsByTagName("head")[0].appendChild(script);
-	}
-
-	static loadScript(url: string, fnSuccess: (url2: string, key: string) => void, fnError: (url2: string, key: string) => void, key: string): void {
-		const script = document.createElement("script");
-
-		script.type = "text/javascript";
-		script.charset = "utf-8";
-		script.async = true;
-		script.src = url;
-
-		script.setAttribute("data-key", key);
-
-		this.fnLoadScriptOrStyle(script, fnSuccess, fnError);
+	public static setDebug(debug: number) {
+		Utils.debug = debug;
 	}
 
 	static hexEscape(str: string): string { // as hex
@@ -102,13 +18,26 @@ export class Utils {
 		});
 	}
 
-	/*
-	static hexUnescape(str: string): string {
-		return str.replace(/\\x([0-9A-Fa-f]{2})/g, function () {
-			return String.fromCharCode(parseInt(arguments[1], 16));
+	static escapeControlCharacters(input: string): string {
+		return Utils.unicodeToControls(input).replace(/([\x00-\x1f])/g, "\x01$1"); // eslint-disable-line no-control-regex
+	}
+
+	static controlsToUnicode(input: string): string {
+		return input.replace(/[\x00-\x1f\x80-\x9f]/g, function (char) { // eslint-disable-line no-control-regex
+			return String.fromCharCode(char.charCodeAt(0) + 0x100);
 		});
 	}
-	*/
+
+	static unicodeToControls(input: string): string { // reverse of controlsToUnicode
+		return input.replace(/[\u0100-\u011f\u0180-\u019f]/g, function (char) {
+			return String.fromCharCode(char.charCodeAt(0) - 0x100);
+		});
+	}
+
+	// heuristic for an LF inside a string: if the next char is not a digit (line number), the (multiline) string continues
+	static continuesStringAfterLf(nextChar: string): boolean {
+		return nextChar !== "" && (nextChar < "0" || nextChar > "9");
+	}
 
 	static dateFormat(d: Date): string {
 		return d.getFullYear() + "/" + ("0" + (d.getMonth() + 1)).slice(-2) + "/" + ("0" + d.getDate()).slice(-2) + " "
@@ -145,35 +74,27 @@ export class Utils {
 		return result;
 	}
 
-	private static testIsSupported(testExpression: string) { // does the browser support something?
-		try {
-			Function(testExpression); // eslint-disable-line no-new-func
-		} catch (e) {
-			return false;
-		}
-		return true;
-	}
-
-	static supportsBinaryLiterals = Utils.testIsSupported("0b01"); // does the browser support binary literals?
-
-	static supportReservedNames = Utils.testIsSupported("({}).return()"); // does the browser support reserved names (delete, new, return) in dot notation? (not old IE8; "goto" is ok)
-
 	static stringTrimEnd(str: string): string {
 		return str.replace(/[\s\uFEFF\xA0]+$/, "");
 	}
 
-	static localStorage = (typeof Polyfills !== "undefined" && Polyfills.localStorage) ? Polyfills.localStorage : (typeof window !== "undefined" ? window.localStorage : undefined);
-
-	static atob = function (data: string): string {
-		return window.atob(data);
-	}
-
-	static btoa = function (data: string): string {
-		return window.btoa(data);
-	}
-
 	static isCustomError(e: unknown): e is CustomError {
 		return (e as CustomError).pos !== undefined;
+	}
+
+	static createDiagnostic(error: Error, noSelection = false, errCode?: number): Diagnostic {
+		const custom = error as Partial<CustomError>;
+		return {
+			name: error.name,
+			message: error.message,
+			shortMessage: Utils.isCustomError(error) ? custom.shortMessage || error.message : error.message,
+			value: custom.value,
+			pos: custom.pos,
+			len: custom.len,
+			line: custom.line,
+			errCode: custom.errCode ?? errCode,
+			selectSource: custom.pos !== undefined && !noSelection
+		};
 	}
 
 	static split2(str: string, char: string): string[] {
@@ -200,9 +121,9 @@ export class Utils {
 
 		while (len) {
 			const chunkLen = Math.min(len, callSize),
-				chunk = data.slice ? data.slice(offset, offset + chunkLen) : data.subarray(offset, offset + chunkLen); // array.slice on Uint8Array not for IE11
+				chunk = data.slice(offset, offset + chunkLen);
 
-			out += String.fromCharCode.apply(null, chunk); // on Chrome this is faster than single character processing
+			out += String.fromCharCode.apply(null, Array.from(chunk)); // on Chrome this is faster than single character processing
 			offset += chunkLen;
 			len -= chunkLen;
 		}
@@ -253,6 +174,3 @@ export class Utils {
 		return customError;
 	}
 }
-
-
-

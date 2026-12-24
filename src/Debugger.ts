@@ -1,11 +1,11 @@
 import { CpcVm } from "./CpcVm";
 import { Breakpoint, BreakpointState, DebugEvent, DebugEventType, DebugListener, DebugSnapshot, DebugState, StepMode, SpeedConfig, LineRange, StackFrame, ErrorInfo } from "./DebuggerTypes";
-import { CustomError } from "./Utils";
+import type { CustomError, IDebuggerHook } from "./Interfaces";
 import { Evaluator, EvalResult } from "./Evaluator";
 
 export type ConditionEvaluator = (condition: string) => boolean;
 
-export class Debugger {
+export class Debugger implements IDebuggerHook {
 	private readonly vm: CpcVm;
 	private state: DebugState = "idle";
 	private readonly breakpoints: Map<number, Breakpoint> = new Map();
@@ -72,45 +72,51 @@ export class Debugger {
 		if (this.state === "paused" && typeof this.currentLine === "number") {
 			this.skipBreakpoint = this.currentLine;
 		}
-		this.setState("running");
+		if (this.vm.vmGetStopObject?.().reason === "debug") {
+			this.vm.vmStop("", 0, true);
+		}
 		this.stepMode = null;
+		this.setState("running");
 		this.emit({
 			type: "resumed",
 			snapshot: this.getSnapshot()
 		});
 	}
 
-	private prepareStep(): void {
+	private prepareStep(mode: StepMode): void {
 		if (this.state === "paused" && typeof this.currentLine === "number") {
 			this.skipBreakpoint = this.currentLine;
 			this.skipStepCheck = true;
 		}
-		this.setState("stepping");
+		this.stepMode = mode;
+		this.stepDepth = this.vm.vmGetGosubStack().length;
 		this.vm.vmStop("", 0, true);
+		this.setState("stepping");
 	}
 
 	stepInto(): void {
-		this.prepareStep();
-		this.stepMode = "into";
-		this.stepDepth = this.vm.vmGetGosubStack().length;
+		this.prepareStep("into");
 	}
 
 	stepOver(): void {
-		this.prepareStep();
-		this.stepMode = "over";
-		this.stepDepth = this.vm.vmGetGosubStack().length;
+		this.prepareStep("over");
 	}
 
 	stepOut(): void {
-		this.prepareStep();
-		this.stepMode = "out";
-		this.stepDepth = this.vm.vmGetGosubStack().length;
+		this.prepareStep("out");
 	}
 
 	reset(): void {
-		this.setState("idle");
+		this.currentLine = 0;
+		this.lastError = null;
+		this.skipBreakpoint = null;
+		this.skipErrorLine = null;
+		this.skipStepCheck = false;
+		this.lineCounter = 0;
+		this.nextDelay = 0;
 		this.stepMode = null;
 		this.stepDepth = 0;
+		this.setState("idle");
 	}
 
 	dispose(): void {

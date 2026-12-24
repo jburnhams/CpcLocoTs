@@ -1,11 +1,11 @@
 // CodeGeneratorJs.ts - Code Generator for JavaScript
 // (c) Marco Vieth, 2019
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 //
 
-import { Utils, CustomError } from "./Utils";
-import { IOutput } from "./Interfaces";
+import { Utils } from "./Utils";
+import type { CustomError, IOutput } from "./Interfaces";
 import { BasicLexer } from "./BasicLexer";
 import { BasicParser, ParserNode } from "./BasicParser";
 import { Variables, VariableTypeMap, VarTypes } from "./Variables";
@@ -66,7 +66,7 @@ export class CodeGeneratorJs {
 	private countMap: Record<string, number> = {};
 
 	// for evaluate:
-	private variables: Variables = {} as Variables; // will be set later
+	private variables: Variables = {} as Partial<Variables> as Variables; // will be set later
 	private defScopeArgs?: Record<string, boolean>;
 	private defintDefstrTypes: VariableTypeMap = {};
 
@@ -75,9 +75,6 @@ export class CodeGeneratorJs {
 			quiet: false
 		} as CodeGeneratorJsOptions;
 		this.setOptions(options); // optional options
-		if (options.debug) {
-			console.log("CodeGeneratorJs: debug enabled");
-		}
 
 		this.reJsKeywords = CodeGeneratorJs.createJsKeywordRegex();
 	}
@@ -90,7 +87,12 @@ export class CodeGeneratorJs {
 		Object.assign(this.options, options);
 	}
 
-	// ECMA 3 JS Keywords which must be avoided in dot notation for properties when using IE8
+	setBasicVersion(basicVersion: string): void {
+		this.options.parser.setOptions({ basicVersion });
+		this.options.lexer.setOptions({ keywords: this.options.parser.getKeywords() });
+	}
+
+	// Reserved words are escaped when used as function parameters.
 	private static readonly jsKeywords = [
 		"do",
 		"if",
@@ -209,8 +211,8 @@ export class CodeGeneratorJs {
 
 		const firstChar = name.charAt(0);
 
-		if ((defScopeArgs && !defScopeArgs.suppressEscape) || !Utils.supportReservedNames) { // avoid keywords as def fn parameters (keep for ERASE); and for IE8 avoid keywords in dot notation
-			if (this.reJsKeywords.test(name)) { // IE8: avoid keywords in dot notation
+		if (defScopeArgs && !defScopeArgs.suppressEscape) { // avoid keywords as def fn parameters (keep for ERASE)
+			if (this.reJsKeywords.test(name)) {
 				name = "_" + name; // prepend underscore
 			}
 		}
@@ -291,7 +293,7 @@ export class CodeGeneratorJs {
 	private fnParseArgsIgnoringCommaSemi(args: ParserNode[]) { // for using, write
 		const nodeArgs: string[] = [];
 
-		for (let i = 0, len = args.length; i < len; i += 1) {
+		for (let i = 0; i < args.length; i += 1) {
 			if (args[i].type !== "," && args[i].type !== ";") { // ignore separators
 				nodeArgs.push(this.fnParseOneArg(args[i]));
 			}
@@ -557,7 +559,7 @@ export class CodeGeneratorJs {
 	private fnParseDefIntRealStr(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args);
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			const arg = nodeArgs[i];
 
 			nodeArgs[i] = "o." + node.type + '("' + arg + '")';
@@ -645,15 +647,10 @@ export class CodeGeneratorJs {
 	}
 
 	private static binnumber(node: CodeNode) {
-		let value = node.value.slice(2); // remove &x
+		const value = node.value.slice(2); // remove &x
 
-		if (Utils.supportsBinaryLiterals) {
-			value = "0b" + ((value.length) ? value : "0"); // &x->0b; 0b is ES6
-		} else {
-			value = "0x" + ((value.length) ? parseInt(value, 2).toString(16) : "0"); // we convert it to hex
-		}
 		node.pt = "I";
-		node.pv = value;
+		node.pv = "0b" + (value || "0");
 	}
 	private static hexnumber(node: CodeNode) {
 		let value = node.value.slice(1); // remove &
@@ -680,7 +677,7 @@ export class CodeGeneratorJs {
 			name = this.fnAdaptVariableName(node, node.value, nodeArgs.length); // here we use node.value;
 		let indices = "";
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) { // array indices
+		for (let i = 0; i < nodeArgs.length; i += 1) { // array indices
 			const arg = node.args[i + 1], // +1 because of opening braket
 				index = arg.pt !== "I" ? ("o.vmRound(" + nodeArgs[i] + ")") : nodeArgs[i];
 				// can we use fnGetRoundString()?
@@ -826,7 +823,7 @@ export class CodeGeneratorJs {
 
 		const nodeArgs = this.fnParseArgs(node.args);
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			let value2 = nodeArgs[i];
 
 			if (value2 !== "") {
@@ -853,6 +850,10 @@ export class CodeGeneratorJs {
 			}
 		}
 
+		if (this.options.debug && !this.options.noCodeFrame && this.line !== "direct" && !this.sourceMap[this.line]) {
+			this.sourceMap[this.line] = [node.pos, node.len || node.value.length || 0];
+		}
+
 		if (isDirect && !this.options.noCodeFrame) {
 			value += "\n o.vmGoto(\"end\"); break;\ncase \"directEnd\":"; // put in next line because of possible "rem"
 		}
@@ -877,7 +878,7 @@ export class CodeGeneratorJs {
 	private data(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args);
 
-		for (let i = 0, len = node.args.length; i < len; i += 1) {
+		for (let i = 0; i < node.args.length; i += 1) {
 			if (node.args[i].type === "unquoted") {
 				nodeArgs[i] = '"' + nodeArgs[i].replace(/\\/g, "\\\\").replace(/"/g, "\\\"") + '"'; // escape backslashes and quotes, put in quotes
 			}
@@ -942,7 +943,7 @@ export class CodeGeneratorJs {
 			throw this.composeError(Error(), "Programming error: Undefined args", node.type, node.pos); // should not occur
 		}
 
-		for (let i = 0, len = node.args.length; i < len; i += 1) {
+		for (let i = 0; i < node.args.length; i += 1) {
 			const nodeArg = node.args[i];
 
 			if (nodeArg.type !== "identifier") {
@@ -964,7 +965,7 @@ export class CodeGeneratorJs {
 	}
 	private fnDelete(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args),
-			name = Utils.supportReservedNames ? ("o." + node.type) : 'o["' + node.type + '"]';
+			name = "o." + node.type;
 
 		if (!nodeArgs.length) { // no arguments? => complete range
 			nodeArgs.push("1");
@@ -984,7 +985,7 @@ export class CodeGeneratorJs {
 		}
 		let	value = "else"; // not: node.type;
 
-		for (let i = 0, len = node.args.length; i < len; i += 1) {
+		for (let i = 0; i < node.args.length; i += 1) {
 			const token = node.args[i];
 
 			if (token.value) {
@@ -1000,7 +1001,7 @@ export class CodeGeneratorJs {
 
 		this.defScopeArgs = undefined;
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			nodeArgs[i] = '"' + nodeArgs[i] + '"'; // put in quotes
 		}
 		node.pv = "o." + node.type + "(" + nodeArgs.join(", ") + ")";
@@ -1087,10 +1088,6 @@ export class CodeGeneratorJs {
 			endName = "v." + endName;
 		}
 
-		if (varName.indexOf("v[") === 0) { // untyped?
-			// TODO
-		}
-
 		let stepName: string | undefined;
 
 		if (!stepIsIntConst) {
@@ -1146,7 +1143,7 @@ export class CodeGeneratorJs {
 		const nodeArgs = this.fnParseArgs(node.args),
 			label = this.fnGetGosubLabel();
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			this.fnAddReferenceLabel(nodeArgs[i], node.args[i]);
 		}
 		node.pv = "o." + node.type + '("' + label + '", ' + nodeArgs.join(", ") + '); break;\ncase "' + label + '":';
@@ -1155,7 +1152,7 @@ export class CodeGeneratorJs {
 	private gotoOrResume(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args);
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			this.fnAddReferenceLabel(nodeArgs[i], node.args[i]);
 		}
 		node.pv = "o." + node.type + "(" + nodeArgs.join(", ") + "); break"; // with break
@@ -1175,7 +1172,7 @@ export class CodeGeneratorJs {
 		}
 
 		if (isTraceActive || isResumeNext || isResumeNoArgs) {
-			for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+			for (let i = 0; i < nodeArgs.length; i += 1) {
 				const traceLabel = this.generateTraceLabel(args[i], tracePrefix, i);
 				let value = "";
 
@@ -1261,10 +1258,10 @@ export class CodeGeneratorJs {
 		const prompt = nodeArgs[3];
 
 		if (prompt === ";" || node.args[3].type === "null") { // ";" => insert prompt "? " in quoted string
-			msg = msg.substring(0, msg.length - 1) + "? " + msg.substr(-1, 1);
+			msg = msg.substring(0, msg.length - 1) + "? " + msg.slice(-1);
 		}
 
-		for (let i = 4, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 4; i < nodeArgs.length; i += 1) {
 			varTypes[i - 4] = this.fnDetermineStaticVarType(nodeArgs[i]);
 		}
 
@@ -1273,7 +1270,7 @@ export class CodeGeneratorJs {
 		const label2 = this.fnGetStopLabel();
 
 		value += "o." + node.type + "(" + stream + ", " + noCRLF + ", " + msg + ", \"" + varTypes.join('", "') + "\"); o.vmGoto(\"" + label2 + "\"); break;\ncase \"" + label2 + "\":";
-		for (let i = 4, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 4; i < nodeArgs.length; i += 1) {
 			value += "; " + nodeArgs[i] + " = o.vmGetNextInput()";
 		}
 		node.pv = value;
@@ -1284,7 +1281,6 @@ export class CodeGeneratorJs {
 		}
 		this.assign(node.right);
 		node.pv = node.right.pv;
-		node.pt = node.right.pt; // TODO: Do we need this?
 	}
 	private list(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args); // or: fnCommandWithGoto
@@ -1315,7 +1311,7 @@ export class CodeGeneratorJs {
 	}
 
 	private static fnNew(node: CodeNode) {
-		const name = Utils.supportReservedNames ? ("o." + node.type) : 'o["' + node.type + '"]';
+		const name = "o." + node.type;
 
 		node.pv = name + "();";
 	}
@@ -1325,7 +1321,7 @@ export class CodeGeneratorJs {
 		if (!nodeArgs.length) {
 			nodeArgs.push(""); // we have no variable, so use empty argument
 		}
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			const label = this.stack.forLabel.pop(),
 				varName = this.stack.forVarName.pop();
 
@@ -1350,7 +1346,7 @@ export class CodeGeneratorJs {
 	private onBreakGosubOrRestore(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args);
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			this.fnAddReferenceLabel(nodeArgs[i], node.args[i]);
 		}
 		node.pv = "o." + node.type + "(" + nodeArgs.join(", ") + ")";
@@ -1358,7 +1354,7 @@ export class CodeGeneratorJs {
 	private onErrorGoto(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args);
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			if (Number(nodeArgs[i])) { // only for lines > 0
 				this.fnAddReferenceLabel(nodeArgs[i], node.args[i]);
 			}
@@ -1369,7 +1365,7 @@ export class CodeGeneratorJs {
 		const nodeArgs = this.fnParseArgs(node.args),
 			label = node.type === "onGosub" ? this.fnGetGosubLabel() : this.fnGetStopLabel();
 
-		for (let i = 1, len = nodeArgs.length; i < len; i += 1) { // starting with 1
+		for (let i = 1; i < nodeArgs.length; i += 1) { // starting with 1
 			this.fnAddReferenceLabel(nodeArgs[i], node.args[i]);
 		}
 		nodeArgs.unshift('"' + label + '"');
@@ -1379,7 +1375,7 @@ export class CodeGeneratorJs {
 	private onSqGosub(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args);
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			this.fnAddReferenceLabel(nodeArgs[i], node.args[i]);
 		}
 
@@ -1396,7 +1392,7 @@ export class CodeGeneratorJs {
 			nodeArgs = [];
 		let	newLine = true;
 
-		for (let i = 0, len = args.length; i < len; i += 1) {
+		for (let i = 0; i < args.length; i += 1) {
 			const arg = args[i];
 			let argString = this.fnParseOneArg(arg);
 
@@ -1441,7 +1437,7 @@ export class CodeGeneratorJs {
 	private read(node: CodeNode) {
 		const nodeArgs = this.fnParseArgs(node.args);
 
-		for (let i = 0, len = nodeArgs.length; i < len; i += 1) {
+		for (let i = 0; i < nodeArgs.length; i += 1) {
 			const name = nodeArgs[i],
 				varType = this.fnDetermineStaticVarType(name);
 
@@ -1463,7 +1459,7 @@ export class CodeGeneratorJs {
 		node.pv = "//" + nodeArgs.join("") + "\n";
 	}
 	private static fnReturn(node: CodeNode) {
-		const name = Utils.supportReservedNames ? ("o." + node.type) : 'o["' + node.type + '"]';
+		const name = "o." + node.type;
 
 		node.pv = name + "(); break;";
 	}
@@ -1616,7 +1612,7 @@ export class CodeGeneratorJs {
 		wend: this.wend,
 		"while": this.fnWhile,
 		write: this.usingOrWrite
-	}
+	};
 	/* eslint-enable no-invalid-this */
 
 	private fnParseOther(node: CodeNode) {
@@ -1719,7 +1715,7 @@ export class CodeGeneratorJs {
 	private fnCreateLabelMap(nodes: ParserNode[], labels: LabelsType) { // create line numbers map
 		let lastLine = 0;
 
-		for (let i = 0, len = nodes.length; i < len; i += 1) {
+		for (let i = 0; i < nodes.length; i += 1) {
 			const node = nodes[i];
 
 			if (node.type === "label" && node.value !== "direct") {
@@ -1756,7 +1752,7 @@ export class CodeGeneratorJs {
 		if (node.args) {
 			const type = node.type === "defint" ? "I" : "$";
 
-			for (let i = 0, len = node.args.length; i < len; i += 1) {
+			for (let i = 0; i < node.args.length; i += 1) {
 				const arg = node.args[i];
 
 				if (arg.type === "letter") {
@@ -1772,7 +1768,7 @@ export class CodeGeneratorJs {
 	}
 
 	private fnPrecheckTree(nodes: ParserNode[], countMap: Record<string, number>) {
-		for (let i = 0, len = nodes.length; i < len; i += 1) {
+		for (let i = 0; i < nodes.length; i += 1) {
 			const node = nodes[i];
 
 			countMap[node.type] = (countMap[node.type] || 0) + 1;
@@ -1810,9 +1806,8 @@ export class CodeGeneratorJs {
 		this.fnPrecheckTree(parseTree, this.countMap); // also sets "resumeNoArgsCount" for resume without args
 
 		let output = "";
-		const outputLines: string[] = [];
 
-		for (let i = 0, len = parseTree.length; i < len; i += 1) {
+		for (let i = 0; i < parseTree.length; i += 1) {
 			if (Utils.debug > 2) {
 				Utils.console.debug("evaluate: parseTree i=%d, node=%o", i, parseTree[i]);
 			}
@@ -1820,15 +1815,18 @@ export class CodeGeneratorJs {
 
 			if ((line !== undefined) && (line !== "")) {
 				if (line !== null) {
-					outputLines.push(line);
+					if (output.length === 0) {
+						output = line;
+					} else {
+						output += "\n" + line;
+					}
 				} else {
-					outputLines.length = 0; // cls (clear output when node is set to null)
+					output = ""; // cls (clear output when node is set to null)
 				}
 			}
 		}
-		output = outputLines.join("\n");
 
-		// optimize: comment lines which are not referenced
+		// optimize: comment lines which are not referenced (keep all labels live when debugging so pause/step can resume any line)
 		if (!this.options.debug && !this.countMap.merge && !this.countMap.chainMerge && !this.countMap.resumeNext && !this.countMap.resumeNoArgsCount) {
 			output = CodeGeneratorJs.fnCommentUnusedCases(output, this.referencedLabelsCount);
 		}
@@ -1847,12 +1845,36 @@ export class CodeGeneratorJs {
 		return this.sourceMap;
 	}
 
-	debugGetLabelsCount(): number {
-		return Object.keys(this.referencedLabelsCount).length;
+	private prepareProgramParser(): void {
+		this.options.lexer.setOptions({ keepWhiteSpace: false });
+		this.options.parser.setOptions({
+			keepBrackets: false,
+			keepColons: false,
+			keepDataComma: false,
+			keepTokens: false
+		});
+	}
+
+	generateProgram(input: string, variables: Variables): IOutput {
+		this.prepareProgramParser();
+		return this.generate(input, variables);
+	}
+
+	generateDirect(input: string, program: string, variables: Variables): IOutput {
+		this.prepareProgramParser();
+		if (program && (!isNaN(parseInt(program, 10)) || this.options.implicitLines)) {
+			const separator = program.endsWith("\n") ? "" : "\n",
+				commandStart = program.length + separator.length,
+				output = this.generate(program + separator + input, variables, true);
+			if (!output.error || !(output.error.pos < commandStart)) {
+				return output;
+			}
+			output.error.message = "[prg] " + output.error.message;
+		}
+		return this.generate(input, variables, true);
 	}
 
 	generate(input: string, variables: Variables, allowDirect?: boolean): IOutput {
-		console.log("CodeGeneratorJs input:", input, "debug option:", this.options.debug);
 		const out: IOutput = {
 			text: ""
 		};
@@ -1903,6 +1925,3 @@ export class CodeGeneratorJs {
 		return out;
 	}
 }
-
-
-

@@ -1,10 +1,10 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { createCanvas, ImageData } from '@napi-rs/canvas';
-import { Canvas } from '../../src/Canvas';
-import { ViewID } from '../../src/Constants';
-import { cpcCharset } from '../../src/cpcCharset';
-import { CanvasOptions, CanvasCharType } from '../../src/Interfaces';
+import { Canvas } from '../../src/ui/Canvas';
+import { ViewID } from '../../src/ui/UiConstants';
+import { cpcCharset } from '../../src/ui/cpcCharset';
+import { CanvasOptions, CanvasCharType } from '../../src/ui/UiInterfaces';
 
 describe('Graphics Integration with jsdom and @napi-rs/canvas', () => {
     let jsdom: JSDOM;

@@ -1,9 +1,9 @@
 // CpcVmRsx.ts - CPC Virtual Machine: RSX (Resident System Extension)
 // (c) Marco Vieth, 2020
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 
-import { RsxCommandType, ICpcVm, ICpcVmRsx } from "./Interfaces";
+import type { RsxCommandType, ICpcVm, ICpcVmRsx } from "./Interfaces";
 
 export class CpcVmRsx {
 	private readonly rsxPermanent: Record<string, RsxCommandType> = {};
@@ -22,10 +22,8 @@ export class CpcVmRsx {
 		const rsxRegister = permanent ? this.rsxPermanent : this.rsxTemporary,
 			rsxCommands = rsxModule.getRsxCommands();
 
-		for (const command in rsxCommands) {
-			if (rsxCommands.hasOwnProperty(command)) {
-				rsxRegister[command] = rsxCommands[command];
-			}
+		for (const [command, handler] of Object.entries(rsxCommands)) {
+			rsxRegister[command] = handler;
 		}
 	}
 
@@ -33,6 +31,3 @@ export class CpcVmRsx {
 		this.rsxTemporary = {};
 	}
 }
-
-
-

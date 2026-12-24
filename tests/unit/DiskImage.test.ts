@@ -74,7 +74,7 @@ function readFilesFromDiskImage(disk: DiskImage) {
 
 function extractFirstFileFromZip(key: string) {
 	const parts = Utils.split2(key, ","),
-		compressed = Utils.atob(parts[1]), // decode base64
+		compressed = atob(parts[1]), // decode base64
 		zip = new ZipFile({
 			data: Utils.string2Uint8Array(compressed),
 			zipName: "name"

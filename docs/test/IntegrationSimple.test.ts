@@ -32,8 +32,7 @@ describe('Integration Simple: Refactored', () => {
         const printedValues = printSpy.mock.calls.map(c => String(c[1]));
         console.log(`DEBUG: Printed HELLO WORLD values: ${JSON.stringify(printedValues)}`);
 
-        const controller = (CpcLoco as any).controller;
-        const canvasObj = controller.controller.canvas;
+        const canvasObj = (CpcLoco as any).controller.canvas;
         const canvasElement = (canvasObj as any).canvas;
 
         const pixels = await getPixels(canvasElement);
@@ -67,8 +66,7 @@ describe('Integration Simple: Refactored', () => {
         const printedValues = printSpy.mock.calls.map(c => String(c[1]));
         console.log(`DEBUG: Printed arithmetic values: ${JSON.stringify(printedValues)}`);
 
-        const controller = (CpcLoco as any).controller;
-        const canvasObj = controller.controller.canvas;
+        const canvasObj = (CpcLoco as any).controller.canvas;
         const canvasElement = (canvasObj as any).canvas;
 
         const pixels = await getPixels(canvasElement);

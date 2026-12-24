@@ -1,6 +1,6 @@
 // ZipFile.ts - ZIP file handling
 // (c) Marco Vieth, 2019
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 
 // Idea based on: https://github.com/frash23/jzsip/blob/master/jzsip.js
@@ -40,7 +40,7 @@ interface CentralDirFileHeader {
 	dataStart: number
 }
 
-type ZipDirectoryType = {[k in string]: CentralDirFileHeader}
+type ZipDirectoryType = Record<string, CentralDirFileHeader>
 
 interface EndOfCentralDir {
 	signature: number
@@ -88,7 +88,7 @@ export class ZipFile {
 		const data = this.data,
 			end = begin + length;
 
-		return data.slice ? data.slice(begin, end) : data.subarray(begin, end); // array.slice on Uint8Array not for IE11
+		return data.slice(begin, end);
 	}
 
 	private readUTF(offset: number, len: number) {
@@ -256,19 +256,16 @@ export class ZipFile {
 			}
 		}
 
-		const offs = [
-			undefined,
-			0
-		];
+		const offs = [0, 0];
 
 		for (i = 1; i < 0xF; i += 1) {
-			offs[i + 1] = offs[i]! + codes.count[i];
+			offs[i + 1] = offs[i] + codes.count[i];
 		}
 
 		for (i = 0; i < n; i += 1) {
 			if (lens2[i] !== 0) {
-				codes.symbol[offs[lens2[i]] as number] = i; // TTT
-				(offs[lens2[i]] as number) += 1; // TTT
+				codes.symbol[offs[lens2[i]]] = i; // TTT
+				offs[lens2[i]] += 1; // TTT
 			}
 		}
 		return left;
@@ -519,7 +516,7 @@ export class ZipFile {
 			throw this.composeError(Error(), "Zip: readData: file does not exist:" + name, "", 0);
 		}
 
-		let dataUTF8 = "";
+		let dataUTF8: string;
 
 		if (cdfh.compressionMethod === 0) { // stored
 			dataUTF8 = this.readUTF(cdfh.dataStart, cdfh.size);
@@ -539,6 +536,3 @@ export class ZipFile {
 		return dataUTF8;
 	}
 }
-
-
-

@@ -61,7 +61,8 @@ describe('Browser Bundle Tests', () => {
       console.log('GlobalThis keys:', Object.keys(context.globalThis));
     }
     expect(globalApi).toBeTruthy();
-    expect(globalApi.Controller).toBeTruthy();
+    expect(globalApi.Engine).toBeTruthy();
+    expect(globalApi.BasicSession).toBeTruthy();
     expect(globalApi.Model).toBeTruthy();
   });
 
@@ -79,7 +80,8 @@ describe('Browser Bundle Tests', () => {
     const moduleUrl = pathToFileURL(esmBundlePath).href;
     const mod = await import(moduleUrl);
 
-    expect(mod.Controller).toBeTruthy();
+    expect(mod.Engine).toBeTruthy();
+    expect(mod.BasicSession).toBeTruthy();
     expect(mod.Model).toBeTruthy();
   });
 
@@ -111,7 +113,8 @@ describe('Functional Tests - Verify Bundle Works Correctly', () => {
 
   test('Core classes are exported in browser bundle', async () => {
     const bundle = await loadBundleModule();
-    expect(bundle.Controller).toBeDefined();
+    expect(bundle.Engine).toBeDefined();
+    expect(bundle.BasicSession).toBeDefined();
     expect(bundle.Model).toBeDefined();
   });
 });

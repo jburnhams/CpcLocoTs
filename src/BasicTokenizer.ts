@@ -1,6 +1,6 @@
 // BasicTokenizer.ts - Tokenize BASIC programs
 // (c) Marco Vieth, 2020
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 // decode based on lbas2ascii.pl, 28.06.2006
 // http://cpctech.cpc-live.com/docs/bastech.html
@@ -153,14 +153,8 @@ export class BasicTokenizer {
 		return "|" + name;
 	}
 
-	private static fnControlsToUnicode(s: string) {
-		return s.replace(/[\x00-\x1F\x80-\x9F]/g, function (ch) { // eslint-disable-line no-control-regex
-			return String.fromCharCode(ch.charCodeAt(0) + 0x100);
-		});
-	}
-
 	private fnStringUntilEol() {
-		const out = BasicTokenizer.fnControlsToUnicode(this.input.substring(this.pos, this.lineEnd - 1)); // take remaining line
+		const out = Utils.controlsToUnicode(this.input.substring(this.pos, this.lineEnd - 1)); // take remaining line
 
 		this.pos = this.lineEnd;
 		return out;
@@ -176,25 +170,15 @@ export class BasicTokenizer {
 
 	private fnQuotedString() {
 		const closingQuotes = this.input.indexOf('"', this.pos);
-		let out = "";
+		let out: string;
 
 		if (closingQuotes < 0 || closingQuotes >= this.lineEnd) { // unclosed quoted string (quotes not found or not in this line)
-			out = BasicTokenizer.fnControlsToUnicode(this.fnStringUntilEol()); // take remaining line
+			out = Utils.controlsToUnicode(this.fnStringUntilEol()); // take remaining line
 		} else {
-			out = BasicTokenizer.fnControlsToUnicode(this.input.substring(this.pos, closingQuotes + 1));
+			out = Utils.controlsToUnicode(this.input.substring(this.pos, closingQuotes + 1));
 			this.pos = closingQuotes + 1; // after quotes
 		}
 		out = '"' + out;
-
-		//TODO: is this still needed?
-		if (out.indexOf("\r") >= 0) {
-			Utils.console.log("BasicTokenizer line", this.line, ": string contains CR, replaced by CHR$(13)");
-			out = out.replace(/\r/g, '"+chr$(13)+"');
-		}
-		if ((/\n\d/).test(out)) {
-			Utils.console.log("BasicTokenizer line", this.line, ": string contains LF<digit>, replaced by CHR$(10)<digit>");
-			out = out.replace(/\n(\d)/g, '"+chr$(10)+"$1');
-		}
 		return out;
 	}
 
@@ -510,7 +494,7 @@ export class BasicTokenizer {
 
 	private fnParseLineFragment() {
 		const input = this.input;
-		const outParts: string[] = [];
+		let out = "";
 
 		this.needSpace = false; // only needed in fnParseNextToken
 		while (this.pos < this.lineEnd) {
@@ -518,9 +502,9 @@ export class BasicTokenizer {
 
 			const tstr = this.fnParseNextToken(input);
 
-			outParts.push(tstr);
+			out += tstr;
 		}
-		return outParts.join("");
+		return out;
 	}
 
 	private fnParseNextLine() {
@@ -541,14 +525,14 @@ export class BasicTokenizer {
 	}
 
 	private fnParseProgram() {
-		const lines: string[] = [];
-		let line: string | undefined;
+		let out = "",
+			line: string | undefined;
 
 		while ((line = this.fnParseNextLine()) !== undefined) {
-			lines.push(line);
+			out += line + "\n";
+			// CPC uses "\r\n" line breaks, JavaScript uses "\n", textArea cannot contain "\r"
 		}
-		// CPC uses "\r\n" line breaks, JavaScript uses "\n", textArea cannot contain "\r"
-		return lines.length ? lines.join("\n") + "\n" : "";
+		return out;
 	}
 
 	decodeLineFragment(program: string, offset: number, length: number): string { // decode tokenized BASIC line fragment to ASCII
@@ -578,6 +562,3 @@ export class BasicTokenizer {
 		return out;
 	}
 }
-
-
-

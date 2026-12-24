@@ -1,4 +1,5 @@
-import { Breakpoint, Controller, DebugEvent, DebugState, ErrorInfo, SelectOptionElement, View, ViewID } from "cpclocots";
+import { Breakpoint, DebugEvent, DebugState, ErrorInfo, ViewID } from "cpclocots";
+import { Controller, SelectOptionElement, View } from "cpclocots/ui";
 
 export class UiDebugger {
 	private readonly controller: Controller;
