@@ -1,6 +1,6 @@
 // BasicParser.ts - BASIC Parser
 // (c) Marco Vieth, 2019
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 // BASIC parser for Locomotive BASIC 1.1 for Amstrad CPC 6128
 //
@@ -52,7 +52,7 @@ export class BasicParser {
 
 	private keywordsBasic10?: typeof BasicParser.keywordsBasic11; // keyward list for BASIC 1.0
 
-	private keywords = (BasicParser as any).keywordsBasic11;
+	private keywords!: typeof BasicParser.keywordsBasic11;
 
 	private label = "0"; // for error messages
 	private symbols: Record<string, SymbolType> = {};
@@ -390,18 +390,16 @@ export class BasicParser {
 			...BasicParser.keywordsBasic11
 		}; // clone
 
-		for (const key in keywords10) {
-			if (keywords10.hasOwnProperty(key)) {
-				const keyWithSpaces = " " + key + " ";
+		for (const key of Object.keys(keywords10)) {
+			const keyWithSpaces = " " + key + " ";
 
-				// what about DEC$ ?
-				if (BasicParser.fnIsInString(" clearInput copychr$ cursor derr fill frame graphics graphicsPaper graphicsPen mask onBreakCont ", keyWithSpaces)) {
-					delete keywords10[key]; // remove keywords which do not exist in BASIC 1.0
-				} else if (BasicParser.fnIsInString(" draw drawr move mover pen plot plotr ", keyWithSpaces)) {
-					keywords10[key] = keywords10[key].substring(0, keywords10[key].lastIndexOf(" ")); // remove the last parameter <ink mode>; or <background mode> for pen
-					if (BasicParser.fnIsInString(" move mover ", keyWithSpaces)) {
-						keywords10[key] = keywords10[key].substring(0, keywords10[key].lastIndexOf(" ")); // also remove parameter <ink>
-					}
+			// what about DEC$ ?
+			if (BasicParser.fnIsInString(" clearInput copychr$ cursor derr fill frame graphics graphicsPaper graphicsPen mask onBreakCont ", keyWithSpaces)) {
+				delete keywords10[key]; // remove keywords which do not exist in BASIC 1.0
+			} else if (BasicParser.fnIsInString(" draw drawr move mover pen plot plotr ", keyWithSpaces)) {
+				keywords10[key] = keywords10[key].substring(0, keywords10[key].lastIndexOf(" ")); // remove the last parameter <ink mode>; or <background mode> for pen
+				if (BasicParser.fnIsInString(" move mover ", keyWithSpaces)) {
+					keywords10[key] = keywords10[key].substring(0, keywords10[key].lastIndexOf(" ")); // also remove parameter <ink>
 				}
 			}
 		}
@@ -460,7 +458,7 @@ export class BasicParser {
 			}
 		}
 
-		token = this.tokens[this.index] as ParserNode; // we get a lex token and reuse it as parseTree token
+		token = this.tokens[this.index]; // we get a lex token and reuse it as parseTree token
 
 		if (!token) { // should not occur
 			Utils.console.error(this.composeError({} as Error, "advance: End of file", "", this.token && this.token.pos).message);
@@ -503,8 +501,7 @@ export class BasicParser {
 		while (rbp < (s.lbp || 0)) { // as long as the right binding power is less than the left binding power of the next token...
 			this.advance();
 			if (!s.led) {
-				throw this.composeError(Error(), "Unexpected token", t.type, t.pos);
-				// TODO: How to get this error?
+				throw this.composeError(Error(), "Unexpected token (internal error)", t.type, t.pos);
 			}
 			left = s.led(left); // ...the led method is invoked on the following token (infix and suffix operators), can be recursive
 			t = this.token;
@@ -750,61 +747,61 @@ export class BasicParser {
 			suppressAdvance = false;
 
 		switch (typeFirstChar) {
-			case "#": // stream expected? (for functions)
-				if (type === "#0?") { // optional stream?
-					if (this.token.type !== "#") { // no stream?
-						suppressAdvance = true;
-						type = ",";
-					}
-					expression = this.fnGetOptionalStream();
-				} else {
-					expression = this.expression(0);
-					this.fnCheckExpressionType(expression, "#", typeFirstChar); // check that it is a stream and not a number
+		case "#": // stream expected? (for functions)
+			if (type === "#0?") { // optional stream?
+				if (this.token.type !== "#") { // no stream?
+					suppressAdvance = true;
+					type = ",";
 				}
-				break;
-			case "l":
+				expression = this.fnGetOptionalStream();
+			} else {
 				expression = this.expression(0);
-				this.fnCheckExpressionType(expression, "number", typeFirstChar);
-				this.fnChangeNumber2LineNumber(expression);
-				break;
-			case "v": // variable (identifier)
+				this.fnCheckExpressionType(expression, "#", typeFirstChar); // check that it is a stream and not a number
+			}
+			break;
+		case "l":
+			expression = this.expression(0);
+			this.fnCheckExpressionType(expression, "number", typeFirstChar);
+			this.fnChangeNumber2LineNumber(expression);
+			break;
+		case "v": // variable (identifier)
+			expression = this.expression(0);
+			this.fnCheckExpressionType(expression, "identifier", typeFirstChar);
+			break;
+		case "r": // letter or range of letters (defint, defreal, defstr)
+			expression = this.fnGetLetterRange(typeFirstChar);
+			break;
+		case "q": // line number range
+			if (type !== "q0?") { // optional line number range
+				throw this.composeError(Error(), "Programming error: Unexpected line range type", this.token.type, this.token.pos); // should not occur
+			}
+			if (this.token.type === "number" || this.token.type === "-") {
+				expression = this.fnGetLineRange();
+			} else {
+				expression = BasicParser.fnCreateDummyArg("null");
+				if (types.length) {
+					type = ","; // needMore=true, maybe take it as next parameter
+				}
+			}
+			break;
+		case "n": // number"
+			if (type.substring(0, 2) === "n0" && this.token.type === separator) { // n0 or n0?: if parameter not specified, insert default value null?
+				expression = BasicParser.fnCreateDummyArg("null");
+			} else {
 				expression = this.expression(0);
-				this.fnCheckExpressionType(expression, "identifier", typeFirstChar);
-				break;
-			case "r": // letter or range of letters (defint, defreal, defstr)
-				expression = this.fnGetLetterRange(typeFirstChar);
-				break;
-			case "q": // line number range
-				if (type !== "q0?") { // optional line number range
-					throw this.composeError(Error(), "Programming error: Unexpected line range type", this.token.type, this.token.pos); // should not occur
-				}
-				if (this.token.type === "number" || this.token.type === "-") {
-					expression = this.fnGetLineRange();
-				} else {
-					expression = BasicParser.fnCreateDummyArg("null");
-					if (types.length) {
-						type = ","; // needMore=true, maybe take it as next parameter
-					}
-				}
-				break;
-			case "n": // number"
-				if (type.substring(0, 2) === "n0" && this.token.type === separator) { // n0 or n0?: if parameter not specified, insert default value null?
-					expression = BasicParser.fnCreateDummyArg("null");
-				} else {
-					expression = this.expression(0);
-					this.fnCheckStaticTypeNotNumber(expression, typeFirstChar);
-				}
-				break;
-			case "s": // string
-				expression = this.expression(0);
-				this.fnCheckStaticTypeNotString(expression, typeFirstChar);
-				break;
-			default:
-				expression = this.expression(0);
-				if (expression.type === "#") { // got stream?
-					this.fnMaskedError(expression, "Unexpected stream");
-				}
-				break;
+				this.fnCheckStaticTypeNotNumber(expression, typeFirstChar);
+			}
+			break;
+		case "s": // string
+			expression = this.expression(0);
+			this.fnCheckStaticTypeNotString(expression, typeFirstChar);
+			break;
+		default:
+			expression = this.expression(0);
+			if (expression.type === "#") { // got stream?
+				this.fnMaskedError(expression, "Unexpected stream");
+			}
+			break;
 		}
 
 		args.push(expression);
@@ -1158,7 +1155,6 @@ export class BasicParser {
 			this.fnChangeNumber2LineNumber(this.token);
 		}
 
-		// TODO: data line as separate statement is taken
 		while (this.token.type !== "(eol)" && this.token.type !== "(end)") {
 			node.args.push(this.token); // collect tokens unchecked, may contain syntax error
 			this.advance();
@@ -1397,48 +1393,48 @@ export class BasicParser {
 		let tokenType: string;
 
 		switch (this.token.type) {
-			case "break":
-				node.type = this.fnCombineTwoTokensNoArgs(node, "break"); // onBreak
-				tokenType = this.token.type;
-				if ((tokenType === "cont" && this.keywords.onBreakCont) || tokenType === "gosub" || tokenType === "stop") {
-					this.fnCombineTwoTokens(node, this.token.type); // onBreakGosub, onBreakCont, onBreakStop
-				} else {
-					const msgContPart = this.keywords.onBreakCont ? "CONT, " : "";
+		case "break":
+			node.type = this.fnCombineTwoTokensNoArgs(node, "break"); // onBreak
+			tokenType = this.token.type;
+			if ((tokenType === "cont" && this.keywords.onBreakCont) || tokenType === "gosub" || tokenType === "stop") {
+				this.fnCombineTwoTokens(node, this.token.type); // onBreakGosub, onBreakCont, onBreakStop
+			} else {
+				const msgContPart = this.keywords.onBreakCont ? "CONT, " : "";
 
-					throw this.composeError(Error(), "Expected " + msgContPart + "GOSUB or STOP", this.token.type, this.token.pos);
-				}
-				break;
-			case "error": // on error goto
-				node.type = this.fnCombineTwoTokensNoArgs(node, "error"); // onError..
-				this.fnCombineTwoTokens(node, "goto"); // onErrorGoto
-				break;
-			case "sq": // on sq(n) gosub
-				node.right = this.expression(0);
-				if (!node.right.args) {
-					throw this.composeError(Error(), "Programming error: Undefined args", this.token.type, this.token.pos); // should not occur
-				}
-				this.advance("gosub");
+				throw this.composeError(Error(), "Expected " + msgContPart + "GOSUB or STOP", this.token.type, this.token.pos);
+			}
+			break;
+		case "error": // on error goto
+			node.type = this.fnCombineTwoTokensNoArgs(node, "error"); // onError..
+			this.fnCombineTwoTokens(node, "goto"); // onErrorGoto
+			break;
+		case "sq": // on sq(n) gosub
+			node.right = this.expression(0);
+			if (!node.right.args) {
+				throw this.composeError(Error(), "Programming error: Undefined args", this.token.type, this.token.pos); // should not occur
+			}
+			this.advance("gosub");
+			if (this.options.keepTokens) {
+				node.args.push(this.previousToken);
+			}
+
+			node.type = "onSqGosub";
+			this.fnGetArgs(node.args, node.type);
+			break;
+		default: // on <expr> goto|gosub
+			node.args.push(this.expression(0));
+			if (this.token.type === "gosub" || this.token.type === "goto") {
+				this.advance();
 				if (this.options.keepTokens) {
-					node.args.push(this.previousToken);
+					node.args.push(this.previousToken); // modify
 				}
 
-				node.type = "onSqGosub";
+				node.type = "on" + Utils.stringCapitalize(this.previousToken.type); // onGoto, onGosub
 				this.fnGetArgs(node.args, node.type);
-				break;
-			default: // on <expr> goto|gosub
-				node.args.push(this.expression(0));
-				if (this.token.type === "gosub" || this.token.type === "goto") {
-					this.advance();
-					if (this.options.keepTokens) {
-						node.args.push(this.previousToken); // modify
-					}
-
-					node.type = "on" + Utils.stringCapitalize(this.previousToken.type); // onGoto, onGosub
-					this.fnGetArgs(node.args, node.type);
-				} else {
-					throw this.composeError(Error(), "Expected GOTO or GOSUB", this.token.type, this.token.pos);
-				}
-				break;
+			} else {
+				throw this.composeError(Error(), "Expected GOTO or GOSUB", this.token.type, this.token.pos);
+			}
+			break;
 		}
 		return node;
 	}
@@ -1625,17 +1621,15 @@ export class BasicParser {
 	}
 
 	private fnGenerateKeywordSymbols() {
-		for (const key in this.keywords) {
-			if (this.keywords.hasOwnProperty(key)) {
-				const keywordType = this.keywords[key].charAt(0);
+		for (const key of Object.keys(this.keywords)) {
+			const keywordType = this.keywords[key].charAt(0);
 
-				if (keywordType === "f") {
-					this.createNudSymbol(key, () => this.fnCreateFuncCall(this.previousToken));
-				} else if (keywordType === "c") {
-					this.createStatement(key, this.specialStatements[key] || this.fnCreateCmdCall);
-				} else if (keywordType === "p") { // additional parts of command
-					this.createSymbol(key);
-				}
+			if (keywordType === "f") {
+				this.createNudSymbol(key, () => this.fnCreateFuncCall(this.previousToken));
+			} else if (keywordType === "c") {
+				this.createStatement(key, this.specialStatements[key] || this.fnCreateCmdCall);
+			} else if (keywordType === "p") { // additional parts of command
+				this.createSymbol(key);
 			}
 		}
 	}
@@ -1742,6 +1736,3 @@ export class BasicParser {
 		return parseTree;
 	}
 }
-
-
-

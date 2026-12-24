@@ -34,6 +34,10 @@ class TestModel extends Model {
         super(config);
     }
 
+    getProperty<T>(property: string): T {
+        return (this.getAllProperties() as Record<string, unknown>)[property] as T;
+    }
+
     addDatabases(db: DatabasesType): void {
         for (const par in db) {
             if (Object.prototype.hasOwnProperty.call(db, par)) {

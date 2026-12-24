@@ -1,9 +1,12 @@
 import '../../docs/test/setup'; // Setup JSDOM/Canvas mocks
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Controller } from '../../src/Controller';
+import { Controller } from '../../src/ui/Controller';
 import { Model } from '../../src/Model';
-import { View } from '../../src/View';
-import { ModelPropID, ViewID } from '../../src/Constants';
+import { View } from '../../src/ui/View';
+import { Engine } from "../../src/Engine";
+import { ModelPropID } from "../../src/Constants";
+import { ViewID } from "../../src/ui/UiConstants";
+import { createTestConfig } from "../utils/createTestConfig";
 
 // Mock View methods for the instance passed to Controller
 const mockView = {
@@ -30,11 +33,20 @@ const mockView = {
 	setAreaScrollTop: vi.fn(),
 	setAreaInputList: vi.fn(),
 	addEventListenerById: vi.fn(),
+	addEventListener: vi.fn(),
+	removeEventListener: vi.fn(),
+	removeEventListenerById: vi.fn(),
+	setInputChecked: vi.fn(),
+	setInputValue: vi.fn(),
+	setSelectTitleFromSelectedOption: vi.fn(),
+	fnAttachPointerEvents: vi.fn(() => ({ down: "pointerdown", move: "pointermove", up: "pointerup", cancel: "pointercancel", out: "pointerout", type: "pointer" })),
+	setEditorChangeHandler: vi.fn(),
+	refreshAreaEditor: vi.fn(),
 } as unknown as View;
 
 describe('Debugger Persistence Integration', () => {
 	let controller: Controller;
-	let model: Model;
+	let model: Engine;
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -52,6 +64,7 @@ describe('Debugger Persistence Integration', () => {
 		setupElement(ViewID.noCanvas);
 		setupElement(ViewID.textText, 'textarea');
 		setupElement(ViewID.cpcArea);
+		setupElement(ViewID.userKeys);
 		setupElement(ViewID.showCpcInput, 'input');
 		setupElement(ViewID.galleryAreaItems);
 		setupElement(ViewID.dropZone);
@@ -68,11 +81,11 @@ describe('Debugger Persistence Integration', () => {
 		setupElement(ViewID.debugArea, 'fieldset');
 		setupElement(ViewID.outputText, 'textarea');
 
-		model = new Model();
-		model.setProperty(ModelPropID.debugMode, true);
-		model.setProperty(ModelPropID.speed, 100);
-
-		controller = new Controller(model, mockView);
+		const engine = new Engine(createTestConfig({
+			debugMode: true,
+			speed: 100
+		}));
+		controller = new Controller(engine, mockView);
 	});
 
 	afterEach(() => {
@@ -112,7 +125,7 @@ describe('Debugger Persistence Integration', () => {
 		expect(dbg.getBreakpoints()).toHaveLength(2);
 
 		// 5. Run and verify it stops at restored breakpoint (line 20)
-		controller.fnParse();
+		controller.getRuntime().parseProgram();
 		controller.startRun();
 
 		vi.advanceTimersByTime(1000);

@@ -3,7 +3,7 @@
 
 import { describe, test, expect, beforeEach, beforeAll, afterAll } from 'vitest';
 import { Utils } from "../../src/Utils";
-import { Sound, SoundData, ToneEnvData, VolEnvData } from "../../src/Sound";
+import { Sound, SoundData, ToneEnvData, VolEnvData } from "../../src/ui/Sound";
 
 type TestFunctionInputType = string | number | undefined;
 

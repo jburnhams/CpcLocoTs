@@ -1,6 +1,6 @@
 // BasicLexer.ts - BASIC Lexer
 // (c) Marco Vieth, 2019
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 // BASIC lexer for Locomotive BASIC 1.1 for Amstrad CPC 6128
 //
@@ -55,120 +55,52 @@ export class BasicLexer {
 	}
 
 	private static isOperatorOrStreamOrAddress(c: string) {
-		const code = c.charCodeAt(0);
-
-		switch (code) {
-			case 35: // #
-			case 40: // (
-			case 41: // )
-			case 42: // *
-			case 43: // +
-			case 44: // ,
-			case 45: // -
-			case 47: // /
-			case 58: // :
-			case 59: // ;
-			case 61: // =
-			case 63: // ?
-			case 64: // @
-			case 91: // [
-			case 92: // \
-			case 93: // ]
-			case 94: // ^
-				return true;
-			default:
-				return false;
-		}
+		return (/[+\-*/^=()[\],;:?\\@#]/).test(c);
 	}
-
 	private static isComparison(c: string) {
-		const code = c.charCodeAt(0);
-
-		return code === 60 || code === 62; // < >
+		return (/[<>]/).test(c);
 	}
-
 	private static isComparison2(c: string) {
-		const code = c.charCodeAt(0);
-
-		return code === 60 || code === 61 || code === 62; // < = >
+		return (/[<>=]/).test(c);
 	}
-
-	private static isDigit(c: string) {
-		const code = c.charCodeAt(0);
-
-		return code >= 48 && code <= 57;
-	}
+	private static readonly reSpacesAtEnd = / +$/;
 
 	private static isDigitOrSpace(c: string) {
 		return BasicLexer.isDigit(c) || c === " ";
 	}
 
+	private static isDigit(c: string) {
+		return (/\d/).test(c);
+	}
 	private static isSign(c: string) {
-		const code = c.charCodeAt(0);
-
-		return code === 43 || code === 45; // + -
+		return (/[+-]/).test(c);
 	}
-
 	private static isBin(c: string) {
-		const code = c.charCodeAt(0);
-
-		return code === 48 || code === 49; // 0 1
+		return (/[01]/).test(c);
 	}
-
 	private static isHex(c: string) {
-		const code = c.charCodeAt(0);
-
-		return (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+		return (/[0-9A-Fa-f]/).test(c);
 	}
-
 	private static isWhiteSpace(c: string) {
-		const code = c.charCodeAt(0);
-
-		return code === 32 || code === 13; // space or \r
+		return (/[ \r]/).test(c);
 	}
-
 	private static isNotQuotes(c: string) {
 		return c !== "" && c !== '"' && c !== "\n"; // quoted string must be in one line!
 	}
-
 	private static isIdentifierStart(c: string) {
-		if (c === "") {
-			return false;
-		}
-		const code = c.charCodeAt(0);
-
-		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+		return c !== "" && (/[A-Za-z]/).test(c); // cannot use complete [A-Za-z]+[\w]*[$%!]?
 	}
-
 	private static isIdentifierMiddle(c: string) {
-		if (c === "") {
-			return false;
-		}
-		const code = c.charCodeAt(0);
-
-		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code === 46; // . is 46
+		return c !== "" && (/[A-Za-z0-9.]/).test(c);
 	}
-
 	private static isIdentifierEnd(c: string) {
-		if (c === "") {
-			return false;
-		}
-		const code = c.charCodeAt(0);
-
-		return code === 36 || code === 37 || code === 33; // $ is 36, % is 37, ! is 33
+		return c !== "" && (/[$%!]/).test(c);
 	}
-
 	private static isNotNewLine(c: string) {
 		return c !== "" && c !== "\n";
 	}
-
 	private static isUnquotedData(c: string) {
-		if (c === "") {
-			return false;
-		}
-		const code = c.charCodeAt(0);
-
-		return code !== 58 && code !== 44 && code !== 13 && code !== 10; // : is 58, , is 44, \r is 13, \n is 10
+		return c !== "" && (/[^:,\r\n]/).test(c);
 	}
 
 	private testChar(add: number) {
@@ -339,11 +271,10 @@ export class BasicLexer {
 		}
 	}
 
-	private static readonly reSpacesAtEnd = (/\s+$/);
-
 	private fnParseUnquoted(char: string, pos: number) {
+		const reSpacesAtEnd = new RegExp(/\s+$/);
 		let token = this.advanceWhile(char, BasicLexer.isUnquotedData);
-		const match = BasicLexer.reSpacesAtEnd.exec(token),
+		const match = reSpacesAtEnd.exec(token),
 			endingSpaces = (match && match[0]) || "";
 
 		token = token.trim(); // remove whitespace before and after; do we need this?
@@ -388,7 +319,7 @@ export class BasicLexer {
 			this.addToken(char, char, pos); // ","
 			char = this.advance();
 
-			if (char === "\r") { // IE8 has "/r/n" newlines
+			if (char === "\r") { // normalize carriage-return line endings
 				char = this.advance();
 			}
 		}
@@ -409,8 +340,11 @@ export class BasicLexer {
 			token += this.advanceWhile(char, BasicLexer.isIdentifierMiddle);
 			char = this.getChar();
 		}
+		let idEnd = "";
+
 		if (BasicLexer.isIdentifierEnd(char)) {
 			token += char;
+			idEnd = char;
 			char = this.advance();
 		}
 
@@ -426,6 +360,9 @@ export class BasicLexer {
 				this.fnParseCompleteLineForData(char);
 			}
 		} else {
+			if (idEnd && this.options.keywords[lcToken.substring(0, lcToken.length - 1)]) {
+				throw this.composeError(Error(), "Invalid identifier", token, startPos);
+			}
 			this.addToken("identifier", token, startPos);
 		}
 	}
@@ -457,13 +394,11 @@ export class BasicLexer {
 		}
 	}
 
-	private fnTryContinueString(char: string) { // There could be a LF in a string but no CR. In CpcLoco we use LF only as EOL, so we cannot detect the difference.
+	private fnTryContinueString(char: string) { // There could be a LF in a string but no CR. In CPCBasic we use LF only as EOL, so we cannot detect the difference.
 		let out = "";
 
 		while (char === "\n") {
-			const char1 = this.testChar(1);
-
-			if (char1 !== "" && (char1 < "0" || char1 > "9")) { // heuristic: next char not a digit => continue with the (multiline) string
+			if (Utils.continuesStringAfterLf(this.testChar(1))) {
 				out += this.advanceWhile(char, BasicLexer.isNotQuotes);
 				char = this.getChar();
 			} else {
@@ -580,6 +515,3 @@ export class BasicLexer {
 		return this.tokens;
 	}
 }
-
-
-

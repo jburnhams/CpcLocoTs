@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ViewID, Utils, ModelPropID } from 'cpclocots';
+import { ViewID, ModelPropID } from 'cpclocots';
 import { CpcLoco } from '../src/main';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -39,7 +39,7 @@ describe('Integration: BOMBER.BAS', () => {
         // Pre-create bomber.bak to avoid OPENIN error and infinite load loop
         // The file contains the high score (e.g., "0").
         // We use a simple ASCII format.
-        Utils.localStorage.setItem("bomber.bak", "0");
+        window.localStorage.setItem("bomber.bak", "0");
 
         console.log("Calling startParseRun...");
 

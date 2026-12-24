@@ -1,9 +1,12 @@
 import '../../docs/test/setup'; // Setup JSDOM/Canvas mocks
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Controller } from '../../src/Controller';
+import { Controller } from '../../src/ui/Controller';
 import { Model } from '../../src/Model';
-import { View } from '../../src/View';
-import { ModelPropID, ViewID } from '../../src/Constants';
+import { View } from '../../src/ui/View';
+import { Engine } from "../../src/Engine";
+import { ModelPropID } from "../../src/Constants";
+import { ViewID } from "../../src/ui/UiConstants";
+import { createTestConfig } from "../utils/createTestConfig";
 
 // Mock View methods for the instance passed to Controller
 const mockView = {
@@ -30,11 +33,20 @@ const mockView = {
 	setAreaScrollTop: vi.fn(),
 	setAreaInputList: vi.fn(),
 	addEventListenerById: vi.fn(),
+	addEventListener: vi.fn(),
+	removeEventListener: vi.fn(),
+	removeEventListenerById: vi.fn(),
+	setInputChecked: vi.fn(),
+	setInputValue: vi.fn(),
+	setSelectTitleFromSelectedOption: vi.fn(),
+	fnAttachPointerEvents: vi.fn(() => ({ down: "pointerdown", move: "pointermove", up: "pointerup", cancel: "pointercancel", out: "pointerout", type: "pointer" })),
+	setEditorChangeHandler: vi.fn(),
+	refreshAreaEditor: vi.fn(),
 } as unknown as View;
 
 describe('Debugger Breakpoints Integration', () => {
 	let controller: Controller;
-	let model: Model;
+	let model: Engine;
 
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -51,7 +63,8 @@ describe('Debugger Breakpoints Integration', () => {
 		setupElement(ViewID.cpcCanvas, 'canvas');
 		setupElement(ViewID.noCanvas);
 		setupElement(ViewID.textText, 'textarea');
-		setupElement(ViewID.cpcArea); // Required by Canvas constructor
+		setupElement(ViewID.cpcArea);
+		setupElement(ViewID.userKeys); // Required by Canvas constructor
 		setupElement(ViewID.showCpcInput, 'input'); // Possibly used by toggleAreaHiddenById?
 		setupElement(ViewID.galleryAreaItems); // Used by initDropZone -> addFileSelectHandler?
 		setupElement(ViewID.dropZone);
@@ -68,11 +81,11 @@ describe('Debugger Breakpoints Integration', () => {
 		setupElement(ViewID.debugArea, 'fieldset');
         setupElement(ViewID.outputText, 'textarea'); // Added outputText for fnChain to read from
 
-		model = new Model();
-		model.setProperty(ModelPropID.debugMode, true);
-		model.setProperty(ModelPropID.speed, 100); // Full speed (no throttle)
-
-		controller = new Controller(model, mockView);
+		const engine = new Engine(createTestConfig({
+			debugMode: true,
+			speed: 100
+		}));
+		controller = new Controller(engine, mockView);
 	});
 
 	afterEach(() => {
@@ -102,7 +115,7 @@ describe('Debugger Breakpoints Integration', () => {
 		const dbg = controller.getDebugger();
 		dbg.addBreakpoint(20, "a=1");
 
-		controller.fnParse(); // Compile
+		controller.getRuntime().parseProgram(); // Compile
 		controller.startRun(); // Start
 
 		vi.advanceTimersByTime(1000);
@@ -127,7 +140,7 @@ describe('Debugger Breakpoints Integration', () => {
 		const dbg = controller.getDebugger();
 		dbg.addBreakpoint(20, "a=5");
 
-		controller.fnParse();
+		controller.getRuntime().parseProgram(); // Compile
 		controller.startRun();
 
 		vi.advanceTimersByTime(1000);
@@ -155,7 +168,7 @@ describe('Debugger Breakpoints Integration', () => {
 		const dbg = controller.getDebugger();
 		dbg.addBreakpoint(30, "c=3 and b>1");
 
-		controller.fnParse();
+		controller.getRuntime().parseProgram(); // Compile
 		controller.startRun();
 
 		vi.advanceTimersByTime(1000);

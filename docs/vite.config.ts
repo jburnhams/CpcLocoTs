@@ -17,6 +17,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      "cpclocots/ui": resolve(__dirname, "../src/ui/index.ts"),
       "cpclocots": resolve(__dirname, "../src/index.ts")
     }
   },

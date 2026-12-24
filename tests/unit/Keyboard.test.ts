@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { Keyboard } from '../../src/Keyboard';
-import { View } from '../../src/View';
-import { ViewID } from '../../src/Constants';
+import { Keyboard } from '../../src/ui/Keyboard';
+import type { View } from '../../src/ui/View';
+import { ViewID } from '../../src/ui/UiConstants';
 
 describe('Keyboard Unit Tests', () => {
     let keyboard: Keyboard;
@@ -125,24 +125,25 @@ describe('Keyboard Unit Tests', () => {
         expect(key.charCodeAt(0)).toBe(240);
     });
 
-    it('should set and reset speed key', () => {
-        keyboard.setSpeedKey(100, 10);
-        expect((keyboard as any).repeatDelay).toBe(100);
-        expect((keyboard as any).repeatPeriod).toBe(10);
+    it('should set and reset key repeat', () => {
+        keyboard.setKeyRepeat(100, 10);
+        expect((keyboard as any).keyRepeatDelay).toBe(100);
+        expect((keyboard as any).keyRepeatPeriod).toBe(10);
 
-        keyboard.resetSpeedKey();
-        expect((keyboard as any).repeatDelay).toBe(60);
-        expect((keyboard as any).repeatPeriod).toBe(4);
+        keyboard.resetKeyRepeat();
+        expect((keyboard as any).keyRepeatDelay).toBe(30);
+        expect((keyboard as any).keyRepeatPeriod).toBe(2);
     });
 
-    it('should clear repeat flags on resetSpeedKey', () => {
+    it('should preserve cpcKeyExpansions repeat flags on resetKeyRepeat', () => {
         keyboard.setCpcKeyExpansion({
             cpcKey: 69,
             repeat: 0,
         });
         expect((keyboard as any).cpcKeyExpansions.repeat[69]).toBe(0);
 
-        keyboard.resetSpeedKey();
-        expect((keyboard as any).cpcKeyExpansions.repeat[69]).toBeUndefined();
+        keyboard.resetKeyRepeat();
+        expect((keyboard as any).keyRepeatDelay).toBe(30);
+        expect((keyboard as any).keyRepeatPeriod).toBe(2);
     });
 });

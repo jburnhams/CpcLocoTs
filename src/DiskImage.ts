@@ -1,6 +1,6 @@
 // DiskImage.ts - DiskImage
 // (c) Marco Vieth, 2020
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 
 // Extended DSK image definition
 // https://www.cpcwiki.eu/index.php/Format:DSK_disk_image_file_format
@@ -122,7 +122,7 @@ export class DiskImage {
 		this.options = {
 			data: "",
 			quiet: false
-		} as DiskImageOptions;
+		};
 		this.setOptions(options);
 	}
 
@@ -545,7 +545,7 @@ export class DiskImage {
 			}
 		}
 
-		let format = "";
+		let format: string;
 
 		if (firstSector === 0xc1) {
 			format = "data";
@@ -598,7 +598,7 @@ export class DiskImage {
 			},
 			diskInfo: DiskInfo = {
 				ident: "MV - CPCEMU Disk-File\r\nDisk-Info\r\n", // 34
-				creator: (this.options.creator || "cpclocots").padEnd(14, " "), // 14
+				creator: (this.options.creator || "CpcBasicTS").padEnd(14, " "), // 14
 				tracks: formatDescriptor.tracks,
 				heads: formatDescriptor.heads,
 				trackSize: DiskImage.trackInfoSize + formatDescriptor.spt * sectorSize, // eslint-disable-line no-bitwise
@@ -732,12 +732,8 @@ export class DiskImage {
 
 	// do not know if we need to sort the extents per file, but...
 	private static sortFileExtents(dir: DirectoryListType) {
-		for (const name in dir) {
-			if (dir.hasOwnProperty(name)) {
-				const fileExtents = dir[name];
-
-				fileExtents.sort(DiskImage.fnSortByExtentNumber);
-			}
+		for (const fileExtents of Object.values(dir)) {
+			fileExtents.sort(DiskImage.fnSortByExtentNumber);
 		}
 	}
 
@@ -1316,6 +1312,3 @@ export class DiskImage {
 		return header;
 	}
 }
-
-
-

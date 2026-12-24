@@ -1,21 +1,19 @@
 // CpcVm.ts - CPC Virtual Machine
 // (c) Marco Vieth, 2019
-// https://benchmarko.github.io/cpclocots/
+// https://benchmarko.github.io/CPCBasicTS/
 //
 
-import { Utils, CustomError } from "./Utils";
-import { ICpcVm, ICanvas, VariableValue, VmFileParas, VmInputParas, VmLineParas, VmLineRenumParas, VmStopParas, ICpcVmRsx } from "./Interfaces";
-import { Keyboard, CpcKeyExpansionsOptions } from "./Keyboard";
+import { Utils } from "./Utils";
+import type { CpcKeyExpansionsOptions, CrtcDisplay, CustomError, ICanvasVm, ICpcVm, IDebuggerHook, IKeyboard, ISound, SoundData, ToneEnvData, VolEnvData, VariableValue, VmFileParas, VmInputParas, VmLineParas, VmLineRenumParas, VmStopParas, ICpcVmRsx } from "./Interfaces";
 import { Random } from "./Random";
-import { Sound, SoundData, ToneEnvData, VolEnvData } from "./Sound";
 import { Variables, VariableMap, VarTypes, VariableTypeMap } from "./Variables";
 import { CpcVmRsx } from "./CpcVmRsx";
-import { Debugger } from "./Debugger";
 
 export interface CpcVmOptions {
-	canvas: ICanvas
-	keyboard: Keyboard
-	sound: Sound
+	canvas: ICanvasVm
+	keyboard: IKeyboard
+	random: Random,
+	sound: ISound
 	variables: Variables
 	quiet?: boolean
 	onClickKey?: (arg0: string) => void
@@ -29,6 +27,8 @@ export interface FileMeta {
 	encoding?: string
 }
 
+type FileCallbackType = (input: string | null | undefined, meta?: FileMeta) => boolean | void;
+
 interface FileBase {
 	open: boolean
 	command: string
@@ -36,7 +36,7 @@ interface FileBase {
 	line: number
 	start: (number | undefined)
 	fileData: string[]
-	fnFileCallback: ((...args: any[]) => void | boolean) | undefined
+	fnFileCallback: FileCallbackType | undefined
 }
 
 interface InFile extends FileBase {
@@ -89,11 +89,11 @@ export interface VmStopEntry {
 	paras: VmStopParas
 }
 
-type PrintObjectType = { type: string, args: (string | number)[] };
+type PrintObjectType = {type: string, args: (string | number)[]};
 
 type DataEntryType = (string | undefined);
 
-type LoadHandlerType = (input: string, meta: FileMeta) => boolean;
+type LoadHandlerType = (input: string | null | undefined, meta?: FileMeta) => boolean;
 
 export class CpcVm implements ICpcVm {
 	private readonly options: CpcVmOptions;
@@ -105,14 +105,14 @@ export class CpcVm implements ICpcVm {
 	private readonly fnCloseoutHandler: () => void;
 	private readonly fnLoadHandler: LoadHandlerType;
 	private readonly fnRunHandler: LoadHandlerType;
-	private readonly fnOnCanvasClickHandler: () => void;
+	private readonly fnOnCanvasClickHandler: (x: number, y: number, xTxt: number, yTxt: number, doubleClick: boolean) => void;
 	private readonly fnInputCallbackHandler: () => boolean;
 	private readonly fnLineInputCallbackHandler: () => boolean;
 	private readonly fnRandomizeCallbackHandler: () => boolean;
 
-	private canvas: ICanvas;
-	private readonly keyboard: Keyboard;
-	private readonly soundClass: Sound;
+	private canvas: ICanvasVm;
+	private readonly keyboard: IKeyboard;
+	private readonly soundClass: ISound;
 	readonly variables: Variables;
 
 	private readonly random: Random;
@@ -137,8 +137,10 @@ export class CpcVm implements ICpcVm {
 		0: 0 // for line 0: index 0
 	};
 
-	private readonly labelList: (string | number)[]; // for resume next
+	private readonly labelList: (string|number)[]; // for resume next
 	private sourceMap: Record<string, number[]> = {};
+	private debuggerRef?: IDebuggerHook;
+	private errorCallback?: (err: CustomError) => boolean;
 
 	private readonly windowDataList: WindowData[]; // window data for window 0..7,8,9
 
@@ -149,6 +151,19 @@ export class CpcVm implements ICpcVm {
 
 	private readonly crtcData: number[];
 	private crtcReg = 0;
+	private crtcDisplayActive = false;
+	private readonly fnReadScreenByte = (addr: number): number => {
+		const page = addr >> 14; // eslint-disable-line no-bitwise
+
+		if (page === this.screenPage) {
+			const byte = this.canvas.getByte(addr);
+
+			if (byte !== null) {
+				return byte;
+			}
+		}
+		return this.mem[addr] || 0;
+	};
 
 	private printControlBuf = "";
 
@@ -181,9 +196,9 @@ export class CpcVm implements ICpcVm {
 
 	private screenPage = 3; // 16K screen page, 3=0xc000..0xffff
 
-	private minCharHimem = (CpcVm as any).maxHimem;
-	private maxCharHimem = (CpcVm as any).maxHimem;
-	private himemValue = (CpcVm as any).maxHimem;
+	private minCharHimem = 42747;
+	private maxCharHimem = 42747;
+	private himemValue = 42747;
 	private minCustomChar = 256;
 
 	private timerPriority = -1; // priority of running task: -1=low (min priority to start new timers)
@@ -192,12 +207,9 @@ export class CpcVm implements ICpcVm {
 
 	private modeValue = -1;
 
-	private progEnd = (CpcVm as any).progStart + 3; // initially 370
+	private progEnd = 370; // CpcVm.progStart (367) + 3
 
 	private readonly rsx = new CpcVmRsx();
-
-	private debuggerRef?: Debugger;
-	private errorCallback?: (err: CustomError) => boolean;
 
 	private static readonly frameTimeMs = 1000 / 50; // 50 Hz => 20 ms
 	private static readonly timerCount = 4; // number of timers
@@ -398,14 +410,17 @@ export class CpcVm implements ICpcVm {
 		this.options = {} as CpcVmOptions;
 		this.setOptions(options);
 
-		this.canvas = this.setCanvas(options.canvas);
+		//this.canvas = this.setCanvas(options.canvas);//TTT
+		this.canvas = options.canvas; // setCanvas()
+
 		this.keyboard = options.keyboard;
+		this.random = options.random;
 		this.soundClass = options.sound;
 		this.variables = options.variables;
 		this.quiet = Boolean(options.quiet);
 		this.onClickKey = options.onClickKey;
 
-		this.random = new Random();
+		//this.random = new Random();
 
 		this.stopCount = this.initialStop;
 
@@ -531,6 +546,7 @@ export class CpcVm implements ICpcVm {
 
 		this.crtcReg = 0;
 		this.crtcData.length = 0;
+		this.crtcDisplayActive = false;
 
 		this.vmResetMemory();
 		this.symbolAfter(240); // set also minCustomChar
@@ -575,15 +591,15 @@ export class CpcVm implements ICpcVm {
 
 	vmResetTimers(): void {
 		const data = {
-			line: 0, // gosub line when timer expires
-			repeat: false, // flag if timer is repeating (every) or one time (after)
-			intervalMs: 0, // interval or timeout
-			active: false, // flag if timer is active
-			nextTimeMs: 0, // next expiration time
-			handlerRunning: false, // flag if handler (subroutine) is running
-			stackIndexReturn: 0, // index in gosub stack with return, if handler is running
-			savedPriority: 0 // priority befora calling the handler
-		},
+				line: 0, // gosub line when timer expires
+				repeat: false, // flag if timer is repeating (every) or one time (after)
+				intervalMs: 0, // interval or timeout
+				active: false, // flag if timer is active
+				nextTimeMs: 0, // next expiration time
+				handlerRunning: false, // flag if handler (subroutine) is running
+				stackIndexReturn: 0, // index in gosub stack with return, if handler is running
+				savedPriority: 0 // priority befora calling the handler
+			},
 			timer = this.timerList,
 			sqTimer = this.sqTimer;
 
@@ -599,9 +615,9 @@ export class CpcVm implements ICpcVm {
 
 	private vmResetPenPaperWindowData() {
 		const penPaperData = {
-			pen: 1,
-			paper: 0
-		},
+				pen: 1,
+				paper: 0
+			},
 			windowDataList = this.windowDataList;
 
 		for (let i = 0; i < windowDataList.length - 2; i += 1) { // for window streams
@@ -615,14 +631,14 @@ export class CpcVm implements ICpcVm {
 		}
 
 		const data = {
-			pos: 0, // current text position in line
-			vpos: 0,
-			textEnabled: true, // text enabled
-			tag: false, // tag=text at graphics
-			transparent: false, // transparent mode
-			cursorOn: false, // system switch
-			cursorEnabled: true // user switch
-		},
+				pos: 0, // current text position in line
+				vpos: 0,
+				textEnabled: true, // text enabled
+				tag: false, // tag=text at graphics
+				transparent: false, // transparent mode
+				cursorOn: false, // system switch
+				cursorEnabled: true // user switch
+			},
 			printData = {
 				pos: 0,
 				vpos: 0,
@@ -708,6 +724,7 @@ export class CpcVm implements ICpcVm {
 		this.errorResumeLine = 0;
 		this.soundClass.resetQueue();
 		this.soundData.length = 0;
+		this.canvas.setGColMode(0);
 	}
 
 	vmPutProgramInMem(tokens: string): number {
@@ -716,8 +733,12 @@ export class CpcVm implements ICpcVm {
 
 		this.progEnd = addr + tokensLen;
 		for (let i = 0; i < tokensLen; i += 1) {
-			const code = CpcVm.vmGetCharCodeAt(tokens, i);
+			let code = CpcVm.vmGetCharCodeAt(tokens, i);
 
+			if (code > 255) {
+				Utils.console.warn("Put token in memory: addr=" + (addr + i) + ", code=" + code + ", char=" + tokens.charAt(i));
+				code = 0x20;
+			}
 			this.poke(addr + i, code);
 		}
 		if (tokensLen < tokens.length) {
@@ -728,7 +749,21 @@ export class CpcVm implements ICpcVm {
 		return tokensLen;
 	}
 
-	setCanvas(canvas: ICanvas): ICanvas {
+	getOnCanvasClickHandler() {
+		return this.fnOnCanvasClickHandler;
+	}
+
+	setCanvas(canvas: ICanvasVm) {
+		this.canvas = canvas;
+		this.vmUpdateCrtcDisplay();
+	}
+
+	updateCanvasImmediately(): void {
+		this.canvas.updateCanvasImmediately();
+	}
+
+	/*
+	setCanvas(canvas: ICanvasVm): ICanvasVm {
 		this.canvas = canvas;
 		if (this.canvas) {
 			this.canvas.setOptions({
@@ -737,6 +772,7 @@ export class CpcVm implements ICpcVm {
 		}
 		return canvas;
 	}
+	*/
 
 	vmGetLoadHandler(): LoadHandlerType {
 		return this.fnLoadHandler;
@@ -746,7 +782,7 @@ export class CpcVm implements ICpcVm {
 		return this.mem;
 	}
 
-	private onCanvasClickCallback(event: MouseEvent, x: number, y: number, xTxt: number, yTxt: number) {
+	private onCanvasClickCallback(x: number, y: number, xTxt: number, yTxt: number, doubleClick: boolean) {
 		// for graphics coordinates, adapt origin
 		const height = 400;
 		let char = -1;
@@ -768,7 +804,7 @@ export class CpcVm implements ICpcVm {
 				}
 			}
 
-			if ((char < 0 || char === 32 || char === 143) && event.detail === 2) { // no (useful) char but mouse double click?
+			if ((char < 0 || char === 32 || char === 143) && doubleClick) { // no (useful) char but mouse double click?
 				char = 13; // use CR
 			}
 
@@ -1177,9 +1213,11 @@ export class CpcVm implements ICpcVm {
 		return this.inFile;
 	}
 
+	/*
 	vmGetKeyboard(): Keyboard {
 		return this.keyboard;
 	}
+	*/
 
 	vmGetOutFileObject(): OutFile {
 		return this.outFile;
@@ -1218,8 +1256,7 @@ export class CpcVm implements ICpcVm {
 		this.sourceMap = sourceMap;
 	}
 
-	vmSetDebugger(dbg: Debugger | undefined): void {
-		console.log("vmSetDebugger", dbg ? "set" : "unset");
+	vmSetDebugger(dbg: IDebuggerHook | undefined): void {
 		this.debuggerRef = dbg;
 	}
 
@@ -1228,12 +1265,7 @@ export class CpcVm implements ICpcVm {
 	}
 
 	vmDebugHook(): void {
-		if (this.tronFlag1) {
-			// existing trace output
-			const stream = 0;
-
-			this.print(stream, "[" + String(this.line) + "]");
-		}
+		this.vmTrace();
 		if (this.debuggerRef) {
 			this.debuggerRef.onLine(this.line);
 		}
@@ -1257,6 +1289,25 @@ export class CpcVm implements ICpcVm {
 
 	private vmPrint2OutBuffer(s: string) {
 		this.outBuffer += CpcVm.vmWithControlCodes(s);
+	}
+
+	private vmPrintToPrinter(s: string) {
+		const win = this.windowDataList[8],
+			width = win.right - win.left;
+
+		for (let i = 0; i < s.length; i += 1) {
+			const charCode = s.charCodeAt(i);
+
+			if (charCode === 0x0d || charCode === 0x0a) {
+				win.pos = 0;
+			} else if (charCode >= 0x20) {
+				if (width < 255 && win.pos === width) {
+					win.pos = 0;
+				}
+				win.pos += 1;
+			}
+		}
+		this.vmPrint2OutBuffer(s);
 	}
 
 	private vmDrawMovePlot(type: string, gPen?: number, gColMode?: number) {
@@ -1367,7 +1418,7 @@ export class CpcVm implements ICpcVm {
 		return code & 0xFF; // eslint-disable-line no-bitwise
 	}
 
-	private static vmWithControlCodes(s: string) {
+	private static vmWithControlCodes(s:string) {
 		let out = "";
 
 		for (let i = 0; i < s.length; i += 1) {
@@ -1474,7 +1525,7 @@ export class CpcVm implements ICpcVm {
 		this.canvas.updateColorsAndCanvasImmediately(inkList);
 	}
 
-	call(addr: number, ...args: (string | number)[]): void { // eslint-disable-line complexity
+	call(addr: number, ...args: (string|number)[]): void { // eslint-disable-line complexity
 		// varargs (adr + parameters)
 		addr = this.vmRound2Complement(addr, "CALL");
 		if (args.length > 32) { // more that 32 arguments?
@@ -1486,150 +1537,153 @@ export class CpcVm implements ICpcVm {
 			}
 		}
 		switch (addr) {
-			case 0xbb00: // KM Initialize (ROM &19E0)
-				this.keyboard.resetCpcKeysExpansions();
-				this.call(0xbb03); // KM Reset
-				break;
-			case 0xbb03: // KM Reset (ROM &1AE1)
-				this.clearInput();
-				this.keyboard.resetExpansionTokens();
-				this.keyboard.resetSpeedKey();
-				break;
-			case 0xbb0c: // KM Char Return (ROM &1A77), depending on number of args
-				this.keyboard.putKeyInBuffer(String.fromCharCode(args.length), true); // with trigger onkeydown
-				break;
-			case 0xbb06: // KM Wait Char (ROM &1A3C); since we do not return a character, we do the same as call &bb18
-			case 0xbb18: // KM Wait Key (ROM &1B56)
-				if (this.inkey$() === "") { // no key?
-					this.vmStop("waitKey", 30); // wait for key
+		case 0xbb00: // KM Initialize (ROM &19E0)
+			this.keyboard.resetCpcKeysExpansions();
+			this.call(0xbb03); // KM Reset
+			break;
+		case 0xbb03: // KM Reset (ROM &1AE1)
+			this.clearInput();
+			this.keyboard.resetExpansionTokens();
+			this.keyboard.resetKeyRepeat();
+			break;
+		case 0xbb0c: // KM Char Return (ROM &1A77), depending on number of args
+			this.keyboard.putKeyInBuffer(String.fromCharCode(args.length), true); // with trigger onkeydown
+			break;
+		case 0xbb06: // KM Wait Char (ROM &1A3C); since we do not return a character, we do the same as call &bb18
+		case 0xbb18: // KM Wait Key (ROM &1B56)
+			if (this.inkey$() === "") { // no key?
+				this.vmStop("waitKey", 30); // wait for key
+			}
+			break;
+		case 0xbb4e: // TXT Initialize (ROM &1078)
+			this.canvas.resetCustomChars();
+			this.vmResetPenPaperWindowData(); // reset pen and paper
+			this.vmResetWindowData(); // reset windows
+			// and TXT Reset...
+			this.vmResetControlBuffer();
+			break;
+		case 0xbb51: // TXT Reset (ROM &1088)
+			this.vmResetControlBuffer();
+			break;
+		case 0xbb5a: // TXT Output (ROM &1400), depending on number of args
+			this.print(0, String.fromCharCode(args.length));
+			break;
+		case 0xbb5d: // TXT WR Char (ROM &1334), depending on number of args
+			this.vmDrawUndrawCursor(0);
+			this.vmPrintChars(0, String.fromCharCode(args.length));
+			this.vmDrawUndrawCursor(0);
+			break;
+		case 0xbb6c: // TXT Clear Window (ROM &1540)
+			this.cls(0);
+			break;
+		case 0xbb7b: // TXT Cursor Enable (ROM &1289); user switch (cursor enabled)
+			this.cursor(0, undefined, 1);
+			break;
+		case 0xbb7e: // TXT Cursor Disable (ROM &129A); user switch
+			this.cursor(0, undefined, 0);
+			break;
+		case 0xbb81: // TXT Cursor On (ROM &1279); system switch (cursor on)
+			this.cursor(0, 1);
+			break;
+		case 0xbb84: // TXT Cursor Off (ROM &1281); system switch
+			this.cursor(0, 0);
+			break;
+		case 0xbb8a: // TXT Place Cursor (ROM &1268)
+		case 0xbb8d: // TXT Remove Cursor (ROM &1268); same as place cursor
+			this.vmPlaceRemoveCursor(0); // 0=stream
+			break;
+		case 0xbb90: // TXT Set Pen (ROM &12A9), depending on number of args
+			this.pen(0, args.length % 16);
+			break;
+		case 0xbb96: // TXT Set Paper (ROM &12AE); depending on number of args
+			this.paper(0, args.length % 16);
+			break;
+		case 0xbb9c: // TXT Inverse (ROM &12C9), same as print chr$(24);
+			this.vmTxtInverse(0);
+			break;
+		case 0xbb9f: // TXT Set Back (ROM &137A), depending on number of args
+			this.vmSetTransparentMode(0, args.length);
+			break;
+		case 0xbbdb: // GRA Clear Window (ROM &17C5)
+			this.canvas.clearGraphicsWindow();
+			break;
+		case 0xbbde: // GRA Set Pen (ROM &17F6), depending on number of args
+			// we can only set graphics pen depending on number of args (pen 0=no arg, pen 1=one arg)
+			this.graphicsPen(args.length % 16);
+			break;
+		case 0xbbe4: // GRA Set Paper (ROM &17FD), depending on number of args
+			this.graphicsPaper(args.length % 16);
+			break;
+		case 0xbbfc: // GRA WR Char (ROM &1945), depending on number of args
+			this.canvas.printGChar(args.length);
+			break;
+		case 0xbbff: // SCR Initialize (ROM &0AA0)
+			this.vmSetScreenBase(0xc0);
+			this.modeValue = 1;
+			this.canvas.setMode(this.modeValue); // does not clear canvas
+			this.canvas.clearFullWindow(); // (SCR Mode Clear)
+			// and SCR Reset:
+			this.vmResetInks();
+			break;
+		case 0xbc02: // SCR Reset (ROM &0AB1)
+			this.vmResetInks();
+			break;
+		case 0xbc06: // SCR SET BASE (&BC08, ROM &0B45); We use &BC06 to load reg A from reg E (not for CPC 664!)
+		case 0xbc07: // Works on all CPC 464/664/6128
+			this.vmSetScreenBase(args[0] as number);
+			break;
+		case 0xbc0e: // SCR SET MODE (ROM &0ACA), depending on number of args
+			this.mode(args.length % 4); // 3 is valid also on CPC
+			break;
+		case 0xbc59: // SCR ACCESS (ROM &0C49), depending on number of args
+			this.canvas.setGColMode(args.length % 4);
+			break;
+		case 0xbca7: // SOUND Reset (ROM &1E68)
+			this.soundClass.reset();
+			break;
+		case 0xbcb6: // SOUND Hold (ROM &1ECB)
+			this.vmNotImplemented("CALL &BCBC");
+			break;
+		case 0xbcb9: // SOUND Continue (ROM &1EE6)
+			this.vmNotImplemented("CALL &BCB9");
+			break;
+		case 0xbd19: // MC Wait Flyback (ROM &07BA)
+			this.frame();
+			break;
+		case 0xbd1c: // MC Set Mode (ROM &0776) just set mode, depending on number of args
+			this.vmMcSetMode(args.length % 4);
+			break;
+		/*
+		// would be a temporary functionality, will be undo with next interrupt
+		case 0xbd22: // MC Clear Inks (ROM &0786), ink table address in DE (last parameter)
+			break;
+		*/
+		case 0xbd25: // MC Set Inks (ROM &0799), ink table address in DE (last parameter), experimental
+			this.updateColorsImmediately(args[0] as number);
+			break;
+		case 0xbd3d: // KM Flush (ROM ?; CPC 664/6128)
+			this.clearInput();
+			break;
+		case 0xbd49: // GRA Set First (ROM ?; CPC 664/6128), depending on number of args
+			this.canvas.setMaskFirst(args.length % 2);
+			break;
+		case 0xbd4c: // GRA Set Mask (ROM ?; CPC 664/6128), depending on number of args
+			this.canvas.setMask(args.length);
+			break;
+		case 0xbd52: // GRA Fill (ROM ?; CPC 664/6128), depending on number of args
+			this.fill(args.length % 16);
+			break;
+		case 0xbd5b: // KL RAM SELECT (CPC 6128 only)
+			// we can only set RAM bank depending on number of args
+			this.vmSetRamSelect(args.length);
+			break;
+		default:
+			if (!this.rsx.callRsx(this, "&" + addr.toString(16).toLowerCase().padStart(4, "0"), ...args)) { // maybe user defined addr
+				if (Utils.debug > 0) {
+					Utils.console.debug("Ignored: CALL", addr, args);
 				}
-				break;
-			case 0xbb4e: // TXT Initialize (ROM &1078)
-				this.canvas.resetCustomChars();
-				this.vmResetPenPaperWindowData(); // reset pen and paper
-				this.vmResetWindowData(); // reset windows
-				// and TXT Reset...
-				this.vmResetControlBuffer();
-				break;
-			case 0xbb51: // TXT Reset (ROM &11088)
-				this.vmResetControlBuffer();
-				break;
-			case 0xbb5a: // TXT Output (ROM &1400), depending on number of args
-				this.print(0, String.fromCharCode(args.length));
-				break;
-			case 0xbb5d: // TXT WR Char (ROM &1334), depending on number of args
-				this.vmDrawUndrawCursor(0);
-				this.vmPrintChars(0, String.fromCharCode(args.length));
-				this.vmDrawUndrawCursor(0);
-				break;
-			case 0xbb6c: // TXT Clear Window (ROM &1540)
-				this.cls(0);
-				break;
-			case 0xbb7b: // TXT Cursor Enable (ROM &1289); user switch (cursor enabled)
-				this.cursor(0, undefined, 1);
-				break;
-			case 0xbb7e: // TXT Cursor Disable (ROM &129A); user switch
-				this.cursor(0, undefined, 0);
-				break;
-			case 0xbb81: // TXT Cursor On (ROM &1279); system switch (cursor on)
-				this.cursor(0, 1);
-				break;
-			case 0xbb84: // TXT Cursor Off (ROM &1281); system switch
-				this.cursor(0, 0);
-				break;
-			case 0xbb8a: // TXT Place Cursor (ROM &1268)
-			case 0xbb8d: // TXT Remove Cursor (ROM &1268); same as place cursor
-				this.vmPlaceRemoveCursor(0); // 0=stream
-				break;
-			case 0xbb90: // TXT Set Pen (ROM &12A9), depending on number of args
-				this.pen(0, args.length % 16);
-				break;
-			case 0xbb96: // TXT Set Paper (ROM &12AE); depending on number of args
-				this.paper(0, args.length % 16);
-				break;
-			case 0xbb9c: // TXT Inverse (ROM &12C9), same as print chr$(24);
-				this.vmTxtInverse(0);
-				break;
-			case 0xbb9f: // TXT Set Back (ROM &137A), depending on number of args
-				this.vmSetTransparentMode(0, args.length);
-				break;
-			case 0xbbdb: // GRA Clear Window (ROM &17C5)
-				this.canvas.clearGraphicsWindow();
-				break;
-			case 0xbbde: // GRA Set Pen (ROM &17F6), depending on number of args
-				// we can only set graphics pen depending on number of args (pen 0=no arg, pen 1=one arg)
-				this.graphicsPen(args.length % 16);
-				break;
-			case 0xbbe4: // GRA Set Paper (ROM &17FD), depending on number of args
-				this.graphicsPaper(args.length % 16);
-				break;
-			case 0xbbfc: // GRA WR Char (ROM &1945), depending on number of args
-				this.canvas.printGChar(args.length);
-				break;
-			case 0xbbff: // SCR Initialize (ROM &0AA0)
-				this.vmSetScreenBase(0xc0);
-				this.modeValue = 1;
-				this.canvas.setMode(this.modeValue); // does not clear canvas
-				this.canvas.clearFullWindow(); // (SCR Mode Clear)
-				// and SCR Reset:
-				this.vmResetInks();
-				break;
-			case 0xbc02: // SCR Reset (ROM &0AB1)
-				this.vmResetInks();
-				break;
-			case 0xbc06: // SCR SET BASE (&BC08, ROM &0B45); We use &BC06 to load reg A from reg E (not for CPC 664!)
-			case 0xbc07: // Works on all CPC 464/664/6128
-				this.vmSetScreenBase(args[0] as number);
-				break;
-			case 0xbc0e: // SCR SET MODE (ROM &0ACE), depending on number of args
-				this.mode(args.length % 4); // 3 is valid also on CPC
-				break;
-			case 0xbca7: // SOUND Reset (ROM &1E68)
-				this.soundClass.reset();
-				break;
-			case 0xbcb6: // SOUND Hold (ROM &1ECB)
-				this.vmNotImplemented("CALL &BCBC");
-				break;
-			case 0xbcb9: // SOUND Continue (ROM &1EE6)
-				this.vmNotImplemented("CALL &BCB9");
-				break;
-			case 0xbd19: // MC Wait Flyback (ROM &07BA)
-				this.frame();
-				break;
-			case 0xbd1c: // MC Set Mode (ROM &0776) just set mode, depending on number of args
-				this.vmMcSetMode(args.length % 4);
-				break;
-			/*
-			// would be a temporary functionality, will be undo with next interrupt
-			case 0xbd22: // MC Clear Inks (ROM &0786), ink table address in DE (last parameter)
-				break;
-			*/
-			case 0xbd25: // MC Set Inks (ROM &0799), ink table address in DE (last parameter), experimental
-				this.updateColorsImmediately(args[0] as number);
-				break;
-			case 0xbd3d: // KM Flush (ROM ?; CPC 664/6128)
-				this.clearInput();
-				break;
-			case 0xbd49: // GRA Set First (ROM ?; CPC 664/6128), depending on number of args
-				this.canvas.setMaskFirst(args.length % 2);
-				break;
-			case 0xbd4c: // GRA Set Mask (ROM ?; CPC 664/6128), depending on number of args
-				this.canvas.setMask(args.length);
-				break;
-			case 0xbd52: // GRA Fill (ROM ?; CPC 664/6128), depending on number of args
-				this.fill(args.length % 16);
-				break;
-			case 0xbd5b: // KL RAM SELECT (CPC 6128 only)
-				// we can only set RAM bank depending on number of args
-				this.vmSetRamSelect(args.length);
-				break;
-			default:
-				if (!this.rsx.callRsx(this, "&" + addr.toString(16).toLowerCase().padStart(4, "0"), ...args)) { // maybe user defined addr
-					if (Utils.debug > 0) {
-						Utils.console.debug("Ignored: CALL", addr, args);
-					}
-				}
-				break;
+			}
+			break;
 		}
 	}
 
@@ -1989,7 +2043,7 @@ export class CpcVm implements ICpcVm {
 		toneEnv = this.vmInRangeRound(toneEnv, -15, 15, "ENT");
 
 		const envData: ToneEnvData[] = [];
-		let arg: ToneEnvData,
+		let	arg: ToneEnvData,
 			repeat = false;
 
 		if (toneEnv < 0) {
@@ -2108,7 +2162,7 @@ export class CpcVm implements ICpcVm {
 	}
 
 	erl(): number {
-		const errorLine = parseInt(String(this.errorLine), 10); // in CpcLoco we have an error label here, so return number only
+		const errorLine = parseInt(String(this.errorLine), 10); // in cpcBasic we have an error label here, so return number only
 
 		return errorLine || 0;
 	}
@@ -2125,14 +2179,13 @@ export class CpcVm implements ICpcVm {
 		this.errorLine = this.line;
 
 		const errorWithInfo = errorString + " in " + this.errorLine + (errInfo ? (": " + errInfo) : "");
-		let hidden = false; // hide errors wich are catched
+		let	hidden = false; // hide errors wich are catched
 
 		const traceLine = this.line,
 			sourceMapEntry = this.sourceMap[traceLine],
 			pos = sourceMapEntry && sourceMapEntry[0],
 			len = sourceMapEntry && sourceMapEntry[1];
 
-		// pre-error hook (debugger)
 		if (this.errorCallback && this.errorCallback({
 			name: "CpcVm",
 			message: errorWithInfo,
@@ -2336,6 +2389,9 @@ export class CpcVm implements ICpcVm {
 		}
 
 		this.cursor(stream, 0);
+		if (!inputParas.noCRLF) {
+			this.print(stream, "\r\n");
+		}
 		if (!inputOk) {
 			this.print(stream, "?Redo from start\r\n");
 			inputParas.input = "";
@@ -2505,7 +2561,7 @@ export class CpcVm implements ICpcVm {
 		this.keyboard.setExpansionToken(token, s);
 	}
 
-	keyDef(cpcKey: number, repeat: number, normal?: number | undefined, shift?: number | undefined, ctrl?: number): void { // optional args normal,...
+	keyDef(cpcKey: number, repeat: number, normal?: number, shift?: number, ctrl?: number): void { // optional args normal,...
 		const options: CpcKeyExpansionsOptions = {
 			cpcKey: this.vmInRangeRound(cpcKey, 0, 79, "KEY DEF"),
 			repeat: this.vmInRangeRound(repeat, 0, 1, "KEY DEF"),
@@ -2539,6 +2595,9 @@ export class CpcVm implements ICpcVm {
 		}
 		this.vmSetInputValues([input]);
 		this.cursor(inputParas.stream, 0);
+		if (!inputParas.noCRLF) {
+			this.print(inputParas.stream, "\r\n");
+		}
 		return true;
 	}
 
@@ -2608,38 +2667,44 @@ export class CpcVm implements ICpcVm {
 		});
 	}
 
-	private vmLoadCallback(input: string, meta: FileMeta) {
-		const inFile = this.inFile;
+	vmPutFileInMemory(input: string | null | undefined, meta: FileMeta | undefined, includeSnapshot: boolean): boolean {
+		if (input === null || input === undefined || !meta) {
+			return false;
+		}
+		const inFile = this.inFile,
+			shouldPutInMemory = meta.typeString === "B" || (includeSnapshot && meta.typeString === "S") || inFile.start !== undefined;
 
-		let putInMemory = false;
+		if (!shouldPutInMemory) {
+			return false;
+		}
+		const start = inFile.start !== undefined ? inFile.start : Number(meta.start);
+		let	length = Number(meta.length); // we do not really need the length from metadata
 
-		if (input !== null && meta) {
-			if (meta.typeString === "B" || meta.typeString === "S" || inFile.start !== undefined) { // only for binary files or when a load address is specified (feature)
-				const start = inFile.start !== undefined ? inFile.start : Number(meta.start);
-				let length = Number(meta.length); // we do not really need the length from metadata
+		if (isNaN(length)) {
+			length = input.length; // only valid after atob()
+		}
+		if (Utils.debug > 1) {
+			Utils.console.debug("vmPutFileInMemory:", inFile.name + ": putting data in memory", start, "-", start + length);
+		}
 
-				if (isNaN(length)) {
-					length = input.length; // only valid after atob()
-				}
-				if (Utils.debug > 1) {
-					Utils.console.debug("vmLoadCallback:", inFile.name + ": putting data in memory", start, "-", start + length);
-				}
+		if (meta.typeString === "S") {
+			for (let i = 0; i < length; i += 1) {
+				this.vmSetMem(start + i, input.charCodeAt(i)); // set snapshot data directly without memory mapping
+			}
+			const addr = this.screenPage << 14; // eslint-disable-line no-bitwise
 
-				if (meta.typeString === "S") {
-					for (let i = 0; i < length; i += 1) {
-						this.vmSetMem(start + i, input.charCodeAt(i)); // set snapshot data directly without memory mapping
-					}
-					const addr = this.screenPage << 14; // eslint-disable-line no-bitwise
-
-					this.vmCopyToScreen(addr, addr);
-				} else {
-					for (let i = 0; i < length; i += 1) {
-						this.poke((start + i) & 0xffff, input.charCodeAt(i)); // eslint-disable-line no-bitwise
-					}
-				}
-				putInMemory = true;
+			this.vmCopyToScreen(addr, addr);
+		} else {
+			for (let i = 0; i < length; i += 1) {
+				this.poke((start + i) & 0xffff, input.charCodeAt(i)); // eslint-disable-line no-bitwise
 			}
 		}
+		return true;
+	}
+
+	private vmLoadCallback(input: string | null | undefined, meta?: FileMeta) {
+		const putInMemory = this.vmPutFileInMemory(input, meta, true);
+
 		this.closein();
 		return putInMemory;
 	}
@@ -2763,7 +2828,7 @@ export class CpcVm implements ICpcVm {
 		if (len !== undefined) {
 			len = this.vmInRangeRound(len, 0, 255, "MID$");
 		}
-		return s.substr(start - 1, len); // or: s.substring(start - 1, len === undefined ? len : start - 1 + len);
+		return s.substring(start - 1, len === undefined ? undefined : start - 1 + len);
 	}
 
 	mid$Assign(s: string, start: number, len: number | undefined, newString: string): string {
@@ -2820,6 +2885,11 @@ export class CpcVm implements ICpcVm {
 		this.outBuffer = ""; // clear console
 		this.canvas.setMode(mode); // does not clear canvas
 		this.canvas.clearFullWindow(); // always with paper 0 (SCR MODE CLEAR)
+		if (this.crtcDisplayActive) {
+			this.crtcData[12] = this.screenPage << 4; // eslint-disable-line no-bitwise
+			this.crtcData[13] = 0;
+			this.vmUpdateCrtcDisplay();
+		}
 	}
 
 	move(x: number, y: number, gPen?: number, gColMode?: number): void {
@@ -2932,8 +3002,8 @@ export class CpcVm implements ICpcVm {
 		sqTimer.repeat = true; // means reloaded for sq
 	}
 
-	private vmOpeninCallback(input: string | null) {
-		if (input !== null) {
+	private vmOpeninCallback(input: string | null | undefined) {
+		if (input !== null && input !== undefined) {
 			const inFile = this.inFile,
 				eolStr = input.indexOf("\r\n") > 0 ? "\r\n" : "\n"; // heuristic: if CRLF found, use it as split
 
@@ -3020,6 +3090,23 @@ export class CpcVm implements ICpcVm {
 				this.vmSetScreenBase((byte << 2) & 0xc0); // eslint-disable-line no-bitwise
 			}
 		}
+		if (crtcReg === 1 || crtcReg === 6 || crtcReg === 9 || crtcReg === 12 || crtcReg === 13) {
+			this.vmUpdateCrtcDisplay();
+		}
+	}
+
+	private vmUpdateCrtcDisplay(): void {
+		const crtcData = this.crtcData,
+			display: CrtcDisplay = {
+				columns: crtcData[1] ?? 40,
+				rows: (crtcData[6] ?? 25) & 0x7f, // eslint-disable-line no-bitwise
+				rasters: ((crtcData[9] ?? 7) & 0x1f) + 1, // eslint-disable-line no-bitwise
+				startAddress: (((crtcData[12] ?? 0x30) & 0x3f) << 8) | (crtcData[13] ?? 0) // eslint-disable-line no-bitwise
+			};
+
+		this.crtcDisplayActive = display.columns !== 40 || display.rows !== 25 || display.rasters !== 8 ||
+			(display.startAddress & 0x0c00) !== 0; // eslint-disable-line no-bitwise
+		this.canvas.setCrtcDisplay?.(this.crtcDisplayActive ? display : undefined, this.fnReadScreenByte);
 	}
 
 	out(port: number, byte: number): void {
@@ -3081,7 +3168,7 @@ export class CpcVm implements ICpcVm {
 		} else if (page === 1 && this.ramSelect) { // memory mapped RAM with page 1=0x4000..0x7fff?
 			addr = (this.ramSelect - 1) * 0x4000 + 0x10000 + addr;
 			byte = this.mem[addr] || 0;
-		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map; TODO: can also be in memory mapped area
+		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map
 			byte = this.vmGetCharDataByte(addr);
 		} else {
 			byte = this.mem[addr] || 0;
@@ -3127,6 +3214,9 @@ export class CpcVm implements ICpcVm {
 	// put directly in memory without memory papping
 	private vmSetMem(addr: number, byte: number): void {
 		this.mem[addr] = byte;
+		if (this.crtcDisplayActive && addr < 0x10000) {
+			this.canvas.invalidateScreen?.();
+		}
 	}
 
 	poke(addr: number, byte: number): void {
@@ -3140,10 +3230,10 @@ export class CpcVm implements ICpcVm {
 			addr = (this.ramSelect - 1) * 0x4000 + 0x10000 + addr;
 		} else if (page === this.screenPage) { // screen memory page?
 			this.canvas.setByte(addr, byte); // write byte also to screen memory
-		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map; TODO: can also be in memory mapped area
+		} else if (addr > this.minCharHimem && addr <= this.maxCharHimem) { // character map
 			this.vmSetCharDataByte(addr, byte);
 		}
-		this.mem[addr] = byte;
+		this.vmSetMem(addr, byte);
 	}
 
 	pos(stream: number): number {
@@ -3154,7 +3244,7 @@ export class CpcVm implements ICpcVm {
 		if (stream < 8) {
 			pos = this.vmGetAllowedPosOrVpos(stream, false) + 1; // get allowed pos
 		} else if (stream === 8) { // printer position (starting with 1)
-			pos = 1; // TODO
+			pos = this.windowDataList[stream].pos + 1;
 		} else { // stream 9: number of characters written since last CR (\r), \n in CpcEmu, starting with one)
 			const win = this.windowDataList[stream];
 
@@ -3202,7 +3292,7 @@ export class CpcVm implements ICpcVm {
 			right = win.right,
 			top = win.top,
 			bottom = win.bottom;
-		let x = win.pos,
+		let	x = win.pos,
 			y = win.vpos;
 
 		if (x > (right - left)) {
@@ -3280,15 +3370,11 @@ export class CpcVm implements ICpcVm {
 	private vmControlWindow(para: string, stream: number) {
 		const paraList = [];
 
-		// args in para: left, right, top, bottom (all -1 !)
+		// args in para: left, right, top, bottom (zero-based bytes)
 		for (let i = 0; i < para.length; i += 1) {
-			let value = para.charCodeAt(i) + 1; // control ranges start with 0!
+			const value = para.charCodeAt(i) % 256;
 
-			value %= 256;
-			if (!value) {
-				value = 1; // avoid error
-			}
-			paraList.push(value);
+			paraList.push(value < 0x80 ? value + 1 : 1); // coordinates are signed 8 bit, with negative value clamped to 0
 		}
 		this.window(stream, paraList[0], paraList[1], paraList[2], paraList[3]);
 	}
@@ -3298,119 +3384,119 @@ export class CpcVm implements ICpcVm {
 			out = ""; // no controls for text window
 
 		switch (code) {
-			case 0x00: // NUL, ignore
-				break;
-			case 0x01: // SOH 0-255
-				this.vmPrintChars(stream, para);
-				break;
-			case 0x02: // STX
-				win.cursorEnabled = false; // cursor disable (user)
-				break;
-			case 0x03: // ETX
-				win.cursorEnabled = true; // cursor enable (user)
-				break;
-			case 0x04: // EOT 0-3 (on CPC: 0-2, 3 is ignored; really mod 4)
-				this.mode(para.charCodeAt(0) & 0x03); // eslint-disable-line no-bitwise
-				break;
-			case 0x05: // ENQ
-				this.vmPrintGraphChars(para);
-				break;
-			case 0x06: // ACK
-				win.cursorEnabled = true;
-				win.textEnabled = true;
-				break;
-			case 0x07: // BEL
-				this.sound(135, 90, 20, 12, 0, 0, 0);
-				break;
-			case 0x08: // BS
-				this.vmMoveCursor2AllowedPos(stream);
-				win.pos -= 1;
-				break;
-			case 0x09: // TAB
-				this.vmMoveCursor2AllowedPos(stream);
-				win.pos += 1;
-				break;
-			case 0x0a: // LF
-				this.vmMoveCursor2AllowedPos(stream);
-				win.vpos += 1;
-				break;
-			case 0x0b: // VT
-				this.vmMoveCursor2AllowedPos(stream);
-				win.vpos -= 1;
-				break;
-			case 0x0c: // FF
-				this.cls(stream);
-				break;
-			case 0x0d: // CR
-				this.vmMoveCursor2AllowedPos(stream);
-				win.pos = 0;
-				break;
-			case 0x0e: // SO
-				this.paper(stream, para.charCodeAt(0) & 0x0f); // eslint-disable-line no-bitwise
-				break;
-			case 0x0f: // SI
-				this.pen(stream, para.charCodeAt(0) & 0x0f); // eslint-disable-line no-bitwise
-				break;
-			case 0x10: // DLE
-				this.vmMoveCursor2AllowedPos(stream);
-				this.canvas.fillTextBox(win.left + win.pos, win.top + win.vpos, 1, 1, win.paper); // clear character under cursor
-				break;
-			case 0x11: // DC1
-				this.vmMoveCursor2AllowedPos(stream);
-				this.canvas.fillTextBox(win.left, win.top + win.vpos, win.pos + 1, 1, win.paper); // clear line up to cursor
-				break;
-			case 0x12: // DC2
-				this.vmMoveCursor2AllowedPos(stream);
-				this.canvas.fillTextBox(win.left + win.pos, win.top + win.vpos, win.right - win.left + 1 - win.pos, 1, win.paper); // clear line from cursor
-				break;
-			case 0x13: // DC3
-				this.vmMoveCursor2AllowedPos(stream);
-				this.canvas.fillTextBox(win.left, win.top, win.right - win.left + 1, win.top - win.vpos, win.paper); // clear window up to cursor line -1
-				this.canvas.fillTextBox(win.left, win.top + win.vpos, win.pos + 1, 1, win.paper); // clear line up to cursor (DC1)
-				break;
-			case 0x14: // DC4
-				this.vmMoveCursor2AllowedPos(stream);
-				this.canvas.fillTextBox(win.left + win.pos, win.top + win.vpos, win.right - win.left + 1 - win.pos, 1, win.paper); // clear line from cursor (DC2)
-				this.canvas.fillTextBox(win.left, win.top + win.vpos + 1, win.right - win.left + 1, win.bottom - win.top - win.vpos, win.paper); // clear window from cursor line +1
-				break;
-			case 0x15: // NAK
-				win.cursorEnabled = false;
-				win.textEnabled = false;
-				break;
-			case 0x16: // SYN
-				// parameter: only bit 0 relevant (ROM: &14E3)
-				this.vmSetTransparentMode(stream, para.charCodeAt(0) & 0x01); // eslint-disable-line no-bitwise
-				break;
-			case 0x17: // ETB
-				this.canvas.setGColMode(para.charCodeAt(0) % 4);
-				break;
-			case 0x18: // CAN
-				this.vmTxtInverse(stream);
-				break;
-			case 0x19: // EM
-				this.vmControlSymbol(para);
-				break;
-			case 0x1a: // SUB
-				this.vmControlWindow(para, stream);
-				break;
-			case 0x1b: // ESC, ignored
-				break;
-			case 0x1c: // FS
-				this.ink(para.charCodeAt(0) & 0x0f, para.charCodeAt(1) & 0x1f, para.charCodeAt(2) & 0x1f); // eslint-disable-line no-bitwise
-				break;
-			case 0x1d: // GS
-				this.border(para.charCodeAt(0) & 0x1f, para.charCodeAt(1) & 0x1f); // eslint-disable-line no-bitwise
-				break;
-			case 0x1e: // RS
-				win.pos = 0;
-				win.vpos = 0;
-				break;
-			case 0x1f: // US
-				this.vmLocate(stream, CpcVm.vmGetCharCodeAt(para, 0), CpcVm.vmGetCharCodeAt(para, 1));
-				break;
-			default:
-				Utils.console.warn("vmHandleControlCode: Unknown control code:", code);
-				break;
+		case 0x00: // NUL, ignore
+			break;
+		case 0x01: // SOH 0-255
+			this.vmPrintChars(stream, para);
+			break;
+		case 0x02: // STX
+			win.cursorEnabled = false; // cursor disable (user)
+			break;
+		case 0x03: // ETX
+			win.cursorEnabled = true; // cursor enable (user)
+			break;
+		case 0x04: // EOT 0-3 (on CPC: 0-2, 3 is ignored; really mod 4)
+			this.mode(para.charCodeAt(0) & 0x03); // eslint-disable-line no-bitwise
+			break;
+		case 0x05: // ENQ
+			this.vmPrintGraphChars(para);
+			break;
+		case 0x06: // ACK
+			win.cursorEnabled = true;
+			win.textEnabled = true;
+			break;
+		case 0x07: // BEL
+			this.sound(135, 90, 20, 12, 0, 0, 0);
+			break;
+		case 0x08: // BS
+			this.vmMoveCursor2AllowedPos(stream);
+			win.pos -= 1;
+			break;
+		case 0x09: // TAB
+			this.vmMoveCursor2AllowedPos(stream);
+			win.pos += 1;
+			break;
+		case 0x0a: // LF
+			this.vmMoveCursor2AllowedPos(stream);
+			win.vpos += 1;
+			break;
+		case 0x0b: // VT
+			this.vmMoveCursor2AllowedPos(stream);
+			win.vpos -= 1;
+			break;
+		case 0x0c: // FF
+			this.cls(stream);
+			break;
+		case 0x0d: // CR
+			this.vmMoveCursor2AllowedPos(stream);
+			win.pos = 0;
+			break;
+		case 0x0e: // SO
+			this.paper(stream, para.charCodeAt(0) & 0x0f); // eslint-disable-line no-bitwise
+			break;
+		case 0x0f: // SI
+			this.pen(stream, para.charCodeAt(0) & 0x0f); // eslint-disable-line no-bitwise
+			break;
+		case 0x10: // DLE
+			this.vmMoveCursor2AllowedPos(stream);
+			this.canvas.fillTextBox(win.left + win.pos, win.top + win.vpos, 1, 1, win.paper); // clear character under cursor
+			break;
+		case 0x11: // DC1
+			this.vmMoveCursor2AllowedPos(stream);
+			this.canvas.fillTextBox(win.left, win.top + win.vpos, win.pos + 1, 1, win.paper); // clear line up to cursor
+			break;
+		case 0x12: // DC2
+			this.vmMoveCursor2AllowedPos(stream);
+			this.canvas.fillTextBox(win.left + win.pos, win.top + win.vpos, win.right - win.left + 1 - win.pos, 1, win.paper); // clear line from cursor
+			break;
+		case 0x13: // DC3
+			this.vmMoveCursor2AllowedPos(stream);
+			this.canvas.fillTextBox(win.left, win.top, win.right - win.left + 1, win.top - win.vpos, win.paper); // clear window up to cursor line -1
+			this.canvas.fillTextBox(win.left, win.top + win.vpos, win.pos + 1, 1, win.paper); // clear line up to cursor (DC1)
+			break;
+		case 0x14: // DC4
+			this.vmMoveCursor2AllowedPos(stream);
+			this.canvas.fillTextBox(win.left + win.pos, win.top + win.vpos, win.right - win.left + 1 - win.pos, 1, win.paper); // clear line from cursor (DC2)
+			this.canvas.fillTextBox(win.left, win.top + win.vpos + 1, win.right - win.left + 1, win.bottom - win.top - win.vpos, win.paper); // clear window from cursor line +1
+			break;
+		case 0x15: // NAK
+			win.cursorEnabled = false;
+			win.textEnabled = false;
+			break;
+		case 0x16: // SYN
+			// parameter: only bit 0 relevant (ROM: &14E3)
+			this.vmSetTransparentMode(stream, para.charCodeAt(0) & 0x01); // eslint-disable-line no-bitwise
+			break;
+		case 0x17: // ETB
+			this.canvas.setGColMode(para.charCodeAt(0) % 4);
+			break;
+		case 0x18: // CAN
+			this.vmTxtInverse(stream);
+			break;
+		case 0x19: // EM
+			this.vmControlSymbol(para);
+			break;
+		case 0x1a: // SUB
+			this.vmControlWindow(para, stream);
+			break;
+		case 0x1b: // ESC, ignored
+			break;
+		case 0x1c: // FS
+			this.ink(para.charCodeAt(0) & 0x0f, para.charCodeAt(1) & 0x1f, para.charCodeAt(2) & 0x1f); // eslint-disable-line no-bitwise
+			break;
+		case 0x1d: // GS
+			this.border(para.charCodeAt(0) & 0x1f, para.charCodeAt(1) & 0x1f); // eslint-disable-line no-bitwise
+			break;
+		case 0x1e: // RS
+			win.pos = 0;
+			win.vpos = 0;
+			break;
+		case 0x1f: // US
+			this.vmLocate(stream, CpcVm.vmGetCharCodeAt(para, 0), CpcVm.vmGetCharCodeAt(para, 1));
+			break;
+		default:
+			Utils.console.warn("vmHandleControlCode: Unknown control code:", code);
+			break;
 		}
 		return out;
 	}
@@ -3482,17 +3568,17 @@ export class CpcVm implements ICpcVm {
 				const specialArgs = arg.args;
 
 				switch (arg.type) {
-					case "commaTab":
-						str = this.commaTab(stream);
-						break;
-					case "spc":
-						str = this.spc(stream, specialArgs[0] as number);
-						break;
-					case "tab":
-						str = this.tab(stream, specialArgs[0] as number);
-						break;
-					default:
-						throw this.vmComposeError(Error(), 5, "PRINT " + arg.type); // Improper argument
+				case "commaTab":
+					str = this.commaTab(stream);
+					break;
+				case "spc":
+					str = this.spc(stream, specialArgs[0] as number);
+					break;
+				case "tab":
+					str = this.tab(stream, specialArgs[0] as number);
+					break;
+				default:
+					throw this.vmComposeError(Error(), 5, "PRINT " + arg.type); // Improper argument
 				}
 			} else if (typeof arg === "number") {
 				str = ((arg >= 0) ? " " : "") + Utils.toPrecision9(arg) + " ";
@@ -3511,7 +3597,7 @@ export class CpcVm implements ICpcVm {
 				}
 				this.vmPrint2OutBuffer(str); // console
 			} else if (stream === 8) { // printer?
-				this.vmPrint2OutBuffer(str); // put also in console
+				this.vmPrintToPrinter(str);
 			} else { // stream === 9
 				const lastCrPos = buf.lastIndexOf("\r");
 
@@ -3547,28 +3633,11 @@ export class CpcVm implements ICpcVm {
 		this.degFlag = false;
 	}
 
-	// https://en.wikipedia.org/wiki/Jenkins_hash_function
-	private static vmHashCode(s: string) {
-		let hash = 0;
-
-		/* eslint-disable no-bitwise */
-		for (let i = 0; i < s.length; i += 1) {
-			hash += s.charCodeAt(i);
-			hash += hash << 10;
-			hash ^= hash >> 6;
-		}
-		hash += hash << 3;
-		hash ^= hash >> 11;
-		hash += hash << 15;
-		/* eslint-enable no-bitwise */
-		return hash;
-	}
-
 	private vmRandomizeCallback() {
 		const inputParas = this.vmGetStopObject().paras as VmInputParas,
 			input = inputParas.input,
 			value = this.vmVal(input); // convert to number (also binary, hex)
-		let inputOk = true;
+		let	inputOk = true;
 
 		if (Utils.debug > 0) {
 			Utils.console.debug("vmRandomizeCallback:", input);
@@ -3584,8 +3653,7 @@ export class CpcVm implements ICpcVm {
 	}
 
 	randomize(n?: number): void {
-		const rndInit = 0x89656c07, // an arbitrary 32 bit number <> 0 (this one is used by the CPC)
-			stream = 0;
+		const stream = 0;
 
 		if (n === undefined) { // no argument? input...
 			const msg = "Random number seed ? ";
@@ -3601,12 +3669,8 @@ export class CpcVm implements ICpcVm {
 			};
 
 			this.vmStop("waitInput", 45, false, inputParas);
-		} else { // n can also be floating point, so compute a hash value of n
+		} else { // n can also be floating point
 			this.vmAssertNumber(n, "RANDOMIZE");
-			n = CpcVm.vmHashCode(String(n));
-			if (n === 0) {
-				n = rndInit;
-			}
 			if (Utils.debug > 1) {
 				Utils.console.debug("randomize:", n);
 			}
@@ -3688,12 +3752,12 @@ export class CpcVm implements ICpcVm {
 			if (Utils.debug > 0) {
 				Utils.console.debug("restore: search for dataLine >", line);
 			}
-			for (const dataLine in dataLineIndex) { // linear search a data line > line
-				if (dataLineIndex.hasOwnProperty(dataLine)) {
-					if (Number(dataLine) >= line) {
-						dataLineIndex[line] = dataLineIndex[dataLine]; // set data index also for line
-						break;
-					}
+			for (const dataLine of Object.keys(dataLineIndex)) { // linear search a data line > line
+				const dataLineNumber = Number(dataLine);
+
+				if (dataLineNumber >= line) {
+					dataLineIndex[line] = dataLineIndex[dataLineNumber]; // set data index also for line
+					break;
 				}
 			}
 			if (line in dataLineIndex) { // now found a data line?
@@ -3792,17 +3856,16 @@ export class CpcVm implements ICpcVm {
 		return Math.sign(n) * Number(Math.round(Number(Math.abs(n) + "e" + decimals)) + "e" + ((decimals >= 0) ? "-" + decimals : "+" + -decimals));
 	}
 
-	private vmRunCallback(input: string, meta: FileMeta) {
+	private vmRunCallback(input: string | null | undefined, meta?: FileMeta) {
 		const inFile = this.inFile,
-			putInMemory = input !== null && meta && (meta.typeString === "B" || inFile.start !== undefined);
+			line = inFile.line,
+			putInMemory = input !== null && input !== undefined && Boolean(meta && (meta.typeString === "B" || inFile.start !== undefined));
 
-		// TODO: we could put it in memory as we do it for LOAD
-
-		if (input !== null) {
+		if (input !== null && input !== undefined) {
 			const lineParas: VmLineParas = {
 				command: "run",
 				stream: 0, // unused
-				first: inFile.line,
+				first: line,
 				last: 0, // unused
 				line: this.line
 			};
@@ -3962,8 +4025,7 @@ export class CpcVm implements ICpcVm {
 	speedKey(delay: number, repeat: number): void {
 		delay = this.vmInRangeRound(delay, 1, 255, "SPEED KEY");
 		repeat = this.vmInRangeRound(repeat, 1, 255, "SPEED KEY");
-		this.keyboard.setSpeedKey(delay, repeat);
-		this.vmNotImplemented("SPEED KEY " + delay + " " + repeat + " (only values stored)");
+		this.keyboard.setKeyRepeat(delay, repeat);
 	}
 
 	speedWrite(n: number): void {
@@ -4061,16 +4123,27 @@ export class CpcVm implements ICpcVm {
 			minCharHimem = CpcVm.maxHimem;
 			this.maxCharHimem = minCharHimem;
 		}
-		// TODO: Copy char data to screen memory, if screen starts at 0x4000 and chardata is in that range (and ram 0 is selected)
 		this.minCustomChar = char;
 		this.minCharHimem = minCharHimem;
+
+		if (this.screenPage === 1 && this.ramSelect === 0) {
+			const start = Math.max(this.minCharHimem + 1, 0x4000),
+				end = Math.min(this.maxCharHimem, 0x7fff);
+
+			for (let addr = start; addr <= end; addr += 1) {
+				const byte = this.vmGetCharDataByte(addr);
+
+				this.mem[addr] = byte;
+				this.canvas.setByte(addr, byte);
+			}
+		}
 	}
 
 	private tab(stream: number, n: number): string { // special tab function with additional parameter stream, which is called delayed by print (ROM &F280)
 		stream = this.vmInRangeRound(stream, 0, 9, "TAB");
 		n = this.vmInRangeRound(n, -32768, 32767, "TAB");
 
-		let str = "";
+		let	str = "";
 
 		if (n > 0) {
 			n -= 1;
@@ -4161,7 +4234,7 @@ export class CpcVm implements ICpcVm {
 
 		this.vmAssertString(format, "USING");
 
-		// We simulate format.split(reFormat) here since it does not work with IE8
+		// Keep escaped format characters in the literal segment.
 		let index = 0,
 			match: RegExpExecArray | null;
 
@@ -4373,7 +4446,7 @@ export class CpcVm implements ICpcVm {
 			}
 			this.vmPrint2OutBuffer(str + "\n"); // console
 		} else if (stream === 8) { // printer?
-			this.vmPrint2OutBuffer(str + "\n"); // console
+			this.vmPrintToPrinter(str + "\n");
 		} else if (stream === 9) {
 			this.outFile.stream = stream;
 			if (!this.outFile.open) {
@@ -4418,6 +4491,3 @@ export class CpcVm implements ICpcVm {
 	}
 	/* eslint-enable no-invalid-this */
 }
-
-
-

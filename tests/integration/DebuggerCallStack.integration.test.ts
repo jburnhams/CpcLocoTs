@@ -1,18 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { Controller } from "../../src/Controller";
+import { Controller } from "../../src/ui/Controller";
 import { Model } from "../../src/Model";
-import { View } from "../../src/View";
-import { ModelPropID, ViewID } from "../../src/Constants";
+import { View } from "../../src/ui/View";
+import { Engine } from "../../src/Engine";
+import { ModelPropID } from "../../src/Constants";
+import { ViewID } from "../../src/ui/UiConstants";
+import { createTestConfig } from "../utils/createTestConfig";
 
 describe("Debugger Call Stack Integration", () => {
     let controller: Controller;
-    let model: Model;
+    let model: Engine;
     let view: View;
 
     beforeEach(() => {
         // Mock DOM elements required by View/Controller
         document.body.innerHTML = `
             <div id="cpcArea"></div>
+            <div id="userKeys"></div>
             <div id="cpcCanvas"></div>
             <div id="textText"></div>
             <div id="noCanvas"></div>
@@ -46,8 +50,17 @@ describe("Debugger Call Stack Integration", () => {
         vi.spyOn(view, "getSelectValue").mockImplementation(() => "");
         vi.spyOn(view, "getInputChecked").mockImplementation(() => false);
         vi.spyOn(view, "getInputValue").mockImplementation(() => "");
+        vi.spyOn(view, "setInputValue").mockImplementation(() => view);
+        vi.spyOn(view, "setInputChecked").mockImplementation(() => view);
+        vi.spyOn(view, "setSelectTitleFromSelectedOption").mockImplementation(() => view);
+        vi.spyOn(view, "addEventListener").mockImplementation(() => view);
+        vi.spyOn(view, "addEventListenerById").mockImplementation(() => view);
+        vi.spyOn(view, "removeEventListenerById").mockImplementation(() => view);
+        vi.spyOn(view, "fnAttachPointerEvents").mockReturnValue({ down: "pointerdown", move: "pointermove", up: "pointerup", cancel: "pointercancel", out: "pointerout", type: "pointer" });
+        vi.spyOn(view, "setEditorChangeHandler").mockImplementation(() => view);
+        vi.spyOn(view, "refreshAreaEditor").mockImplementation(() => view);
 
-        model = new Model({
+        model = new Engine(createTestConfig({
             [ModelPropID.debugMode]: true,
             [ModelPropID.debug]: 0,
             [ModelPropID.trace]: false,
@@ -57,13 +70,12 @@ describe("Debugger Call Stack Integration", () => {
             [ModelPropID.arrayBounds]: false,
             [ModelPropID.showKbd]: false,
             [ModelPropID.sound]: false,
-            [ModelPropID.bench]: 0,
             [ModelPropID.speed]: 50, // Use 50 to ensure large timeout (100ms) for better timer control in tests
-            [ModelPropID.basicVersion]: "CPC6128",
+            [ModelPropID.basicVersion]: "1.1",
             [ModelPropID.processFileImports]: false,
             [ModelPropID.prettyLowercaseVars]: false,
             [ModelPropID.palette]: "color"
-        });
+        }));
 
         controller = new Controller(model, view);
         vi.useFakeTimers();

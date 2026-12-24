@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { UiDebugger } from "../src/UiDebugger";
-import { View, ViewID } from "cpclocots";
+import { ViewID } from "cpclocots";
+import { View } from "cpclocots/ui";
 
 describe("UiDebugger Persistence", () => {
     let controller: any;

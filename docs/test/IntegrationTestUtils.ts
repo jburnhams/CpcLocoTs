@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { ViewID, Utils } from 'cpclocots';
+import { ViewID } from 'cpclocots';
 import { CpcLoco } from '../src/main';
 
 export async function getPixels(canvasEl: HTMLCanvasElement): Promise<Uint8ClampedArray> {
@@ -44,7 +44,6 @@ export function setupIntegrationTest() {
         writable: true
     });
     (global as any).localStorage = localStorageMock; // Ensure it's available globally too
-    Utils.localStorage = localStorageMock as any; // Explicitly set it on the Utils class
 
     // Mock AudioContext
     const mockAudioParam = {
@@ -146,15 +145,9 @@ export function setupIntegrationTest() {
 }
 
 export function startVm(options: any = {}) {
-    console.log('DEBUG: startVm called with options:', JSON.stringify(options));
     CpcLoco.fnDoStart(options);
-    const uiController = (CpcLoco as any).controller;
-    // The UIController contains the core Controller
-    const coreController = (uiController as any).controller;
+    const coreController = CpcLoco.controller;
     const vm = coreController ? coreController.getVm() : undefined;
-
-    console.log('DEBUG: CpcLoco uiController is:', !!uiController, 'coreController is:', !!coreController, 'vm is:', !!vm);
-
     return { coreController, vm };
 }
 
@@ -167,10 +160,8 @@ export async function stepExecution(ms: number) {
 }
 
 export function flushCanvas() {
-    const c = (CpcLoco as any).controller;
-    // c is uiController, it has .controller which is coreController
-    const core = (c as any).controller;
-    if (core && core.canvas) {
+    const core = CpcLoco.controller as any;
+    if (core && core.canvas && typeof core.canvas.fnCopy2Canvas === 'function') {
         core.canvas.fnCopy2Canvas();
     }
 }

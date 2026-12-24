@@ -1,10 +1,11 @@
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { Controller } from '../../src/Controller';
-import { Model } from '../../src/Model';
-import { View } from '../../src/View';
-import { ModelPropID, ViewID } from '../../src/Constants';
+import { Engine } from '../../src/Engine';
+import { Controller } from '../../src/ui/Controller';
+import { View } from '../../src/ui/View';
+import { ViewID } from '../../src/ui/UiConstants';
+import { createTestConfig } from '../utils/createTestConfig';
 
 describe('Controller List Integration Tests', () => {
     let jsdom: JSDOM;
@@ -22,6 +23,7 @@ describe('Controller List Integration Tests', () => {
                 <div id="${ViewID.cpcArea}">
                     <canvas id="${ViewID.cpcCanvas}"></canvas>
                 </div>
+                <div id="${ViewID.userKeys}"></div>
                 <div id="${ViewID.textText}"></div>
                 <div id="${ViewID.noCanvas}"></div>
                 <input id="${ViewID.fileInput}" type="file">
@@ -100,12 +102,19 @@ describe('Controller List Integration Tests', () => {
     });
 
     test('Integration: LIST command escapes control characters', () => {
-        const model = new Model({
-            [ModelPropID.canvasType]: 'none', // Use NoCanvas to simplify
-            [ModelPropID.basicVersion]: 'BP 1.0'
-        });
+        for (const id of Object.values(ViewID)) {
+            if (typeof id === 'string' && !document.getElementById(id)) {
+                const el = document.createElement(id.endsWith('Input') ? 'input' : id.endsWith('Select') ? 'select' : id.endsWith('Button') ? 'button' : 'div');
+                el.id = id;
+                document.body.appendChild(el);
+            }
+        }
+        const engine = new Engine(createTestConfig({
+            canvasType: 'none',
+            basicVersion: '1.1'
+        }));
         const view = new View();
-        const controller = new Controller(model, view);
+        const controller = new Controller(engine, view);
 
         const inputScript = '10 PRINT "Hidden\x00Char"';
         view.setAreaValue(ViewID.inputText, inputScript);

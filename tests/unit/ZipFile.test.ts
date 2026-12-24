@@ -47,7 +47,7 @@ describe("ZipFile: Tests", () => {
 						test(category + ": " + key.substring(0, 30) + "...", () => {
 							const parts = Utils.split2(key, ","),
 								// meta = parts[0],
-								data = Utils.atob(parts[1]), // decode base64
+								data = atob(parts[1]), // decode base64
 								zip = new ZipFile({
 									data: Utils.string2Uint8Array(data),
 									zipName: "name"

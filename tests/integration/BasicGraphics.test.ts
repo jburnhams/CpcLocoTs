@@ -6,17 +6,17 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { createCanvas, ImageData } from '@napi-rs/canvas';
 
-import { Canvas } from '../../src/Canvas';
-import { ViewID } from '../../src/Constants';
-import { cpcCharset } from '../../src/cpcCharset';
-import { CanvasOptions, CanvasCharType, ICanvas } from '../../src/Interfaces';
+import { Canvas } from '../../src/ui/Canvas';
+import { ViewID } from '../../src/ui/UiConstants';
+import { cpcCharset } from '../../src/ui/cpcCharset';
+import { CanvasOptions, CanvasCharType, ICanvas } from '../../src/ui/UiInterfaces';
 import { BasicLexer } from '../../src/BasicLexer';
 import { BasicParser } from '../../src/BasicParser';
 import { CodeGeneratorJs } from '../../src/CodeGeneratorJs';
 import { CpcVm, CpcVmOptions } from '../../src/CpcVm';
 import { Variables } from '../../src/Variables';
-import { Keyboard } from '../../src/Keyboard';
-import { Sound } from '../../src/Sound';
+import { Keyboard } from '../../src/ui/Keyboard';
+import { Sound } from '../../src/ui/Sound';
 
 // ---------------------------------------------------------------------------
 // Helpers
