@@ -209,6 +209,7 @@ export class Runtime {
 		});
 		const handlers: Record<string, (paras: VmBaseParas) => void> = {
 			timer: () => { this.vm.vmStop("", 0, true); },
+			throttle: () => { this.handleThrottle(); },
 			waitFrame: () => { this.handleWaitFrame(); },
 			onError: () => { this.vm.vmStop("", 0, true); },
 			debug: () => { this.handleDebug(); },
@@ -236,6 +237,11 @@ export class Runtime {
 				}
 			}
 		});
+	}
+
+	private handleThrottle(): void {
+		this.runLoop.nextDelay = this.vm.vmGetThrottleDelay();
+		this.vm.vmStop("", 0, true);
 	}
 
 	private handleDebug(): void {

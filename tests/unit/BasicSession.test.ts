@@ -135,4 +135,62 @@ describe('BasicSession Unit Tests', () => {
 		session.setVirtualFile('bomber.bak', '150\r\n');
 		expect(session.getVirtualFile('BOMBER.BAK')).toBe('150\r\n');
 	});
+
+	it('throttles FOR/NEXT loops proportionally with emulationSpeed', () => {
+		vi.useFakeTimers();
+		const loopProgram = '10 FOR c=0 TO 100:NEXT\n20 x=1\n30 END';
+
+		// Unthrottled (default 0) finishes immediately
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 0 });
+		session.loadSource(loopProgram);
+		session.run();
+		vi.advanceTimersByTime(1);
+		expect(session.getVariables().xR).toBe(1);
+		session.dispose();
+
+		// 1x authentic CPC 6128 (~170-220ms for 101 FOR/NEXT iterations)
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 1 });
+		session.loadSource(loopProgram);
+		session.run();
+		vi.advanceTimersByTime(50);
+		expect(session.getVariables().xR).toBe(0);
+		vi.advanceTimersByTime(250);
+		expect(session.getVariables().xR).toBe(1);
+		session.dispose();
+
+		// 2x finishes roughly twice as fast
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 2 });
+		session.loadSource(loopProgram);
+		session.run();
+		vi.advanceTimersByTime(150);
+		expect(session.getVariables().xR).toBe(1);
+	});
+
+	it('bypasses throttling while single-stepping and normalizes invalid speeds', () => {
+		vi.useFakeTimers();
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 1 });
+		expect(session.getEmulationSpeed()).toBe(1);
+
+		session.setEmulationSpeed(-2);
+		expect(session.getEmulationSpeed()).toBe(0);
+		session.setEmulationSpeed(Number.NaN);
+		expect(session.getEmulationSpeed()).toBe(0);
+		session.setEmulationSpeed(Number.POSITIVE_INFINITY);
+		expect(session.getEmulationSpeed()).toBe(0);
+		session.setEmulationSpeed(0.5);
+		expect(session.getEmulationSpeed()).toBe(0.5);
+		session.setEmulationSpeed(1);
+
+		session.loadSource('10 a=1\n20 a=2\n30 END');
+		session.debugger.addBreakpoint(10);
+		session.run();
+		vi.advanceTimersByTime(1);
+		expect(session.debugger.getSnapshot().state).toBe('paused');
+		expect(session.debugger.getSnapshot().line).toBe(10);
+
+		session.stepInto();
+		vi.advanceTimersByTime(1);
+		expect(session.debugger.getSnapshot().line).toBe(20);
+		expect(session.getVariables().aR).toBe(1);
+	});
 });
