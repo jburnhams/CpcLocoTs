@@ -145,7 +145,7 @@ if (typeof document !== 'undefined') {
 }
 
 // Mock AudioContext
-global.AudioContext = vi.fn().mockImplementation(() => ({
+global.AudioContext = vi.fn().mockImplementation(function () { return {
     createGain: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn(), gain: { value: 0, setValueAtTime: vi.fn() } })),
     createChannelMerger: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() })),
     createOscillator: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn(), frequency: { value: 0, setValueAtTime: vi.fn() } })),
@@ -158,7 +158,7 @@ global.AudioContext = vi.fn().mockImplementation(() => ({
     resume: vi.fn(),
     currentTime: 0,
     sampleRate: 44100
-}));
+}; });
 
 global.window.AudioContext = global.AudioContext;
 
