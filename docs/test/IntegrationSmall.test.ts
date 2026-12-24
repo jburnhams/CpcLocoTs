@@ -36,7 +36,7 @@ describe('Integration Small: Refactored', () => {
             if (data[i] !== 0 || data[i + 1] !== 0 || data[i + 2] !== 0) nonBlack++;
         }
         expect(nonBlack).toBeGreaterThan(100);
-    });
+    }, 60000); // stepExecution waits in real time, about 20 s in all
 
     it('should handle loops and conditional logic', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

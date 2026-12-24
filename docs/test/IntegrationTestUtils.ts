@@ -62,7 +62,7 @@ export function setupIntegrationTest() {
         stop: vi.fn(),
         type: 'sine',
     };
-    (window as any).AudioContext = vi.fn().mockImplementation(() => {
+    (window as any).AudioContext = vi.fn().mockImplementation(function () {
         const startTime = Date.now();
         return {
             createGain: vi.fn().mockReturnValue(mockNode),
