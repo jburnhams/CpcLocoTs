@@ -196,6 +196,7 @@ export type VariableValue = string | number | Function | [] | VariableValue[]; /
 
 export interface IDebuggerHook {
 	onLine(line: number | string): void;
+	getSnapshot?(): { state: string };
 }
 
 export interface ICpcVm {

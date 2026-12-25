@@ -123,7 +123,17 @@ export class CpcVm implements ICpcVm {
 	private readonly inFile: InFile; // file handling
 	private readonly outFile: OutFile; // file handling
 
+	private static readonly cpcLineCostMs = 2.0; // ~400-500 Locomotive BASIC 1.1 lines/sec on 4 MHz Z80 CPC 6128
+	private static readonly cpcLoopStepCostMs = 1.7; // ~590 REAL FOR/NEXT iterations/sec (FOR c=0 TO 1000:NEXT ~= 1.7s)
+	private static readonly throttleSliceMs = 16; // yield every ~1 frame for responsive UI/input
+	private static readonly maxThrottleDelayMs = 50; // cap single timer sleep so Pause/keys stay responsive
+
 	private inkeyTimeMs = 0; // next time of frame fly (if >0, next time when inkey$ can be checked without inserting "waitFrame")
+	private emulationSpeed = 0; // 0 = unthrottled (default); 1 = 1x authentic CPC 6128; 0.5 = half; 2 = double
+	private throttleAnchorMs = 0;
+	private virtualElapsedMs = 0;
+	private throttleDelayMs = 0;
+	private throttleYielded = false;
 
 	private readonly gosubStack: (number | string)[] = []; // stack of line numbers for gosub/return
 
@@ -175,7 +185,18 @@ export class CpcVm implements ICpcVm {
 	private initialStop = 5;
 	private stopCount = 0;
 
-	line: string | number = 0;
+	private _line: string | number = 0;
+
+	get line(): string | number {
+		return this._line;
+	}
+
+	set line(value: string | number) {
+		this._line = value;
+		if (typeof value === "number" && value > 0 && this.emulationSpeed > 0 && this.stopEntry.reason === "") {
+			this.vmChargeThrottle(CpcVm.cpcLineCostMs);
+		}
+	}
 	private startLine = 0;
 
 	private errorGotoLine = 0;
@@ -368,6 +389,7 @@ export class CpcVm implements ICpcVm {
 		"": 0, // nothing
 		direct: 0, // direct input mode
 		timer: 20, // timer expired
+		throttle: 30, // virtual CPC clock throttle yield
 		waitFrame: 40, // FRAME command: wait for frame fly
 		waitKey: 41, // wait for key (higher priority that waitFrame)
 		waitSound: 43, // wait for sound queue
@@ -515,7 +537,7 @@ export class CpcVm implements ICpcVm {
 		this.nextFrameTime = Date.now() + CpcVm.frameTimeMs; // next time of frame fly
 		this.stopCount = this.initialStop;
 
-		this.line = 0; // current line number (or label)
+		this._line = 0; // current line number (or label)
 		this.startLine = 0; // line to start
 
 		this.errorGotoLine = 0;
@@ -569,6 +591,7 @@ export class CpcVm implements ICpcVm {
 		this.soundData.length = 0;
 
 		this.inkeyTimeMs = 0; // if >0, next time when inkey$ can be checked without inserting "waitFrame"
+		this.vmResetThrottle();
 
 		this.rsx.resetRsx(); // remove temporary rsx
 	}
@@ -988,7 +1011,7 @@ export class CpcVm implements ICpcVm {
 	}
 
 	vmGoto(line: string | number, _msg?: string): void {
-		this.line = line;
+		this._line = line;
 	}
 
 	private fnCheckSqTimer() {
@@ -1098,6 +1121,74 @@ export class CpcVm implements ICpcVm {
 		return this.nextFrameTime - time;
 	}
 
+	static normalizeEmulationSpeed(speed: number): number {
+		return speed > 0 && Number.isFinite(speed) ? speed : 0;
+	}
+
+	vmSetEmulationSpeed(speed: number): void {
+		this.emulationSpeed = CpcVm.normalizeEmulationSpeed(speed);
+		this.vmResetThrottle();
+	}
+
+	vmGetEmulationSpeed(): number {
+		return this.emulationSpeed;
+	}
+
+	vmGetThrottleDelay(): number {
+		return this.throttleDelayMs;
+	}
+
+	vmResetThrottle(): void {
+		this.throttleAnchorMs = 0;
+		this.virtualElapsedMs = 0;
+		this.throttleDelayMs = 0;
+		this.throttleYielded = false;
+	}
+
+	private vmIsThrottlingActive(): boolean {
+		return this.emulationSpeed > 0 && this.debuggerRef?.getSnapshot?.().state !== "stepping";
+	}
+
+	private vmChargeThrottle(costMs: number): void {
+		if (!this.vmIsThrottlingActive()) {
+			return;
+		}
+		if (this.throttleAnchorMs === 0) {
+			this.throttleAnchorMs = Date.now();
+			this.virtualElapsedMs = 0;
+		}
+		this.virtualElapsedMs += costMs / this.emulationSpeed;
+	}
+
+	private vmCheckThrottle(now: number): void {
+		if (!this.vmIsThrottlingActive()) {
+			return;
+		}
+		if (this.throttleYielded) {
+			this.throttleYielded = false;
+			return;
+		}
+		if (this.throttleAnchorMs === 0) {
+			this.throttleAnchorMs = now;
+			this.virtualElapsedMs = 0;
+		} else {
+			const elapsedReal = now - this.throttleAnchorMs;
+
+			if (elapsedReal < 0 || elapsedReal > this.virtualElapsedMs + 50) {
+				this.throttleAnchorMs = now;
+				this.virtualElapsedMs = 0;
+			}
+		}
+		this.virtualElapsedMs += CpcVm.cpcLoopStepCostMs / this.emulationSpeed;
+		const aheadMs = this.virtualElapsedMs - (now - this.throttleAnchorMs);
+
+		if (aheadMs >= CpcVm.throttleSliceMs) {
+			this.throttleDelayMs = Math.min(Math.ceil(aheadMs), CpcVm.maxThrottleDelayMs);
+			this.throttleYielded = true;
+			this.vmStop("throttle", 30);
+		}
+	}
+
 	vmLoopCondition(): boolean {
 		const time = Date.now();
 
@@ -1108,6 +1199,9 @@ export class CpcVm implements ICpcVm {
 				this.stopCount = this.initialStop;
 				this.vmStop("timer", 20);
 			}
+		}
+		if (this.stopEntry.reason === "" && this.emulationSpeed > 0) {
+			this.vmCheckThrottle(time);
 		}
 		return this.stopEntry.reason === "";
 	}

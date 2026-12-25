@@ -135,4 +135,107 @@ describe('BasicSession Unit Tests', () => {
 		session.setVirtualFile('bomber.bak', '150\r\n');
 		expect(session.getVirtualFile('BOMBER.BAK')).toBe('150\r\n');
 	});
+
+	it('throttles FOR/NEXT loops proportionally with emulationSpeed', () => {
+		vi.useFakeTimers();
+		const loopProgram = '10 FOR c=0 TO 100:NEXT\n20 x=1\n30 END';
+
+		// Unthrottled (default 0) finishes immediately
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 0 });
+		session.loadSource(loopProgram);
+		session.run();
+		vi.advanceTimersByTime(1);
+		expect(session.getVariables().xR).toBe(1);
+		session.dispose();
+
+		// 1x authentic CPC 6128 (~170-220ms for 101 FOR/NEXT iterations)
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 1 });
+		session.loadSource(loopProgram);
+		session.run();
+		vi.advanceTimersByTime(50);
+		expect(session.getVariables().xR).toBe(0);
+		vi.advanceTimersByTime(250);
+		expect(session.getVariables().xR).toBe(1);
+		session.dispose();
+
+		// 2x finishes roughly twice as fast (~86ms vs ~172ms at 1x)
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 2 });
+		session.loadSource(loopProgram);
+		session.run();
+		vi.advanceTimersByTime(50);
+		expect(session.getVariables().xR).toBe(0);
+		vi.advanceTimersByTime(70);
+		expect(session.getVariables().xR).toBe(1);
+	});
+
+	it('charges per-line virtual cost even when debugMode is false', () => {
+		vi.useFakeTimers();
+		const multiLineLoop = [
+			'10 FOR i=1 TO 10',
+			'20 a=a+1',
+			'30 a=a+1',
+			'40 a=a+1',
+			'50 a=a+1',
+			'60 NEXT',
+			'70 x=1',
+			'80 END'
+		].join('\n');
+
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: false, emulationSpeed: 1 });
+		session.loadSource(multiLineLoop);
+		session.run();
+		// Without per-line cost, 10 loop iterations alone would finish in ~17ms.
+		// With 2ms/line across 40+ inner line executions plus loop cost, it stays running past 60ms.
+		vi.advanceTimersByTime(60);
+		expect(session.getVariables().xR).toBe(0);
+		vi.advanceTimersByTime(120);
+		expect(session.getVariables().xR).toBe(1);
+		expect(session.getVariables().aR).toBe(40);
+	});
+
+	it('bypasses throttling while single-stepping and normalizes invalid speeds', () => {
+		vi.useFakeTimers();
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 1 });
+		expect(session.getEmulationSpeed()).toBe(1);
+
+		session.setEmulationSpeed(-2);
+		expect(session.getEmulationSpeed()).toBe(0);
+		session.setEmulationSpeed(Number.NaN);
+		expect(session.getEmulationSpeed()).toBe(0);
+		session.setEmulationSpeed(Number.POSITIVE_INFINITY);
+		expect(session.getEmulationSpeed()).toBe(0);
+		session.setEmulationSpeed(0.5);
+		expect(session.getEmulationSpeed()).toBe(0.5);
+		session.setEmulationSpeed(1);
+
+		// Long loop (line 10 charges ~172ms >> 16ms throttle slice) must step immediately when bypassing throttle
+		session.loadSource('10 FOR c=0 TO 100:NEXT\n20 a=1\n30 END');
+		session.debugger.addBreakpoint(10);
+		session.run();
+		vi.advanceTimersByTime(1);
+		expect(session.debugger.getSnapshot().state).toBe('paused');
+		expect(session.debugger.getSnapshot().line).toBe(10);
+
+		session.stepOver();
+		vi.advanceTimersByTime(1);
+		expect(session.debugger.getSnapshot().state).toBe('paused');
+		expect(session.debugger.getSnapshot().line).toBe(20);
+		expect(session.vm.vmGetThrottleDelay()).toBe(0);
+
+		// Very slow speed (0.05x => 1 line + 1 step ≈ 74ms >> 16ms slice) must stepInto immediately
+		session.setEmulationSpeed(0.05);
+		session.debugger.clearBreakpoints();
+		session.loadSource('10 a=1:GOTO 20\n20 a=2\n30 END');
+		session.debugger.addBreakpoint(10);
+		session.run();
+		vi.advanceTimersByTime(100);
+		expect(session.debugger.getSnapshot().state).toBe('paused');
+		expect(session.debugger.getSnapshot().line).toBe(10);
+
+		session.stepInto();
+		vi.advanceTimersByTime(1);
+		expect(session.debugger.getSnapshot().line).toBe(20);
+		expect(session.getVariables().aR).toBe(1);
+		expect(session.vm.vmGetThrottleDelay()).toBe(0);
+	});
 });
