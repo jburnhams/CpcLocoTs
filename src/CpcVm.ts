@@ -185,7 +185,18 @@ export class CpcVm implements ICpcVm {
 	private initialStop = 5;
 	private stopCount = 0;
 
-	line: string | number = 0;
+	private _line: string | number = 0;
+
+	get line(): string | number {
+		return this._line;
+	}
+
+	set line(value: string | number) {
+		this._line = value;
+		if (typeof value === "number" && value > 0 && this.emulationSpeed > 0 && this.stopEntry.reason === "") {
+			this.vmChargeThrottle(CpcVm.cpcLineCostMs);
+		}
+	}
 	private startLine = 0;
 
 	private errorGotoLine = 0;
@@ -526,7 +537,7 @@ export class CpcVm implements ICpcVm {
 		this.nextFrameTime = Date.now() + CpcVm.frameTimeMs; // next time of frame fly
 		this.stopCount = this.initialStop;
 
-		this.line = 0; // current line number (or label)
+		this._line = 0; // current line number (or label)
 		this.startLine = 0; // line to start
 
 		this.errorGotoLine = 0;
@@ -1000,7 +1011,7 @@ export class CpcVm implements ICpcVm {
 	}
 
 	vmGoto(line: string | number, _msg?: string): void {
-		this.line = line;
+		this._line = line;
 	}
 
 	private fnCheckSqTimer() {
@@ -1110,8 +1121,12 @@ export class CpcVm implements ICpcVm {
 		return this.nextFrameTime - time;
 	}
 
+	static normalizeEmulationSpeed(speed: number): number {
+		return speed > 0 && Number.isFinite(speed) ? speed : 0;
+	}
+
 	vmSetEmulationSpeed(speed: number): void {
-		this.emulationSpeed = speed > 0 && Number.isFinite(speed) ? speed : 0;
+		this.emulationSpeed = CpcVm.normalizeEmulationSpeed(speed);
 		this.vmResetThrottle();
 	}
 
@@ -1347,9 +1362,6 @@ export class CpcVm implements ICpcVm {
 		this.vmTrace();
 		if (this.debuggerRef) {
 			this.debuggerRef.onLine(this.line);
-		}
-		if (this.stopEntry.reason === "") {
-			this.vmChargeThrottle(CpcVm.cpcLineCostMs);
 		}
 	}
 

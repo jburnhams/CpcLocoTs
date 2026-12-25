@@ -85,7 +85,6 @@ export class BasicSession {
 	private source = "";
 	private debugMode: boolean;
 	private speed: number;
-	private emulationSpeed: number;
 	private soundEnabled: boolean;
 	private palette: "color" | "green" | "grey";
 	private lastOutBufferLen = 0;
@@ -94,9 +93,6 @@ export class BasicSession {
 	constructor(options: BasicSessionOptions = {}) {
 		this.debugMode = options.debugMode ?? true;
 		this.speed = options.speed ?? 100;
-		this.emulationSpeed = options.emulationSpeed && options.emulationSpeed > 0 && Number.isFinite(options.emulationSpeed)
-			? options.emulationSpeed
-			: 0;
 		this.soundEnabled = options.soundEnabled ?? true;
 		this.palette = options.palette ?? "color";
 		this.storagePrefix = options.storagePrefix;
@@ -211,7 +207,7 @@ export class BasicSession {
 		this.vm = this.runtime.vm;
 		this.debugger = this.runtime.debugger;
 		this.debugger.setSpeed(this.speed);
-		this.vm.vmSetEmulationSpeed(this.emulationSpeed);
+		this.vm.vmSetEmulationSpeed(options.emulationSpeed ?? 0);
 		this.ownSound?.reset();
 	}
 
@@ -384,7 +380,7 @@ export class BasicSession {
 		}
 		this.ownCanvas?.startUpdateCanvas();
 		this.debugger.setSpeed(this.speed);
-		this.vm.vmSetEmulationSpeed(this.emulationSpeed);
+		this.vm.vmResetThrottle();
 		this.debugger.resume();
 		this.runtime.startMainLoop();
 		return output;
@@ -401,14 +397,17 @@ export class BasicSession {
 	}
 
 	stepInto(): void {
+		this.vm.vmResetThrottle();
 		this.debugger.stepInto();
 	}
 
 	stepOver(): void {
+		this.vm.vmResetThrottle();
 		this.debugger.stepOver();
 	}
 
 	stepOut(): void {
+		this.vm.vmResetThrottle();
 		this.debugger.stepOut();
 	}
 
@@ -430,8 +429,7 @@ export class BasicSession {
 	}
 
 	setEmulationSpeed(multiplier: number): void {
-		this.emulationSpeed = multiplier > 0 && Number.isFinite(multiplier) ? multiplier : 0;
-		this.vm.vmSetEmulationSpeed(this.emulationSpeed);
+		this.vm.vmSetEmulationSpeed(multiplier);
 	}
 
 	getEmulationSpeed(): number {
