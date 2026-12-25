@@ -123,8 +123,10 @@ export class CpcVm implements ICpcVm {
 	private readonly inFile: InFile; // file handling
 	private readonly outFile: OutFile; // file handling
 
-	private static readonly cpcLineCostMs = 2.0; // ~400-500 Locomotive BASIC 1.1 lines/sec on 4 MHz Z80 CPC 6128
+	private static readonly cpcLineCostMs = 4.0; // typical multi-statement Locomotive BASIC 1.1 line on 4 MHz Z80 CPC 6128
 	private static readonly cpcLoopStepCostMs = 1.7; // ~590 REAL FOR/NEXT iterations/sec (FOR c=0 TO 1000:NEXT ~= 1.7s)
+	private static readonly cpcPrintCostMs = 1.5; // Mode 0/1/2 firmware text output overhead
+	private static readonly cpcGraphicsCostMs = 3.0; // firmware graphics pixel read/draw overhead (TEST, PLOT, DRAW)
 	private static readonly throttleSliceMs = 16; // yield every ~1 frame for responsive UI/input
 	private static readonly maxThrottleDelayMs = 50; // cap single timer sleep so Pause/keys stay responsive
 
@@ -1150,7 +1152,7 @@ export class CpcVm implements ICpcVm {
 	}
 
 	private vmChargeThrottle(costMs: number): void {
-		if (!this.vmIsThrottlingActive()) {
+		if (!this.vmIsThrottlingActive() || this.stopEntry.reason !== "") {
 			return;
 		}
 		if (this.throttleAnchorMs === 0) {
@@ -2104,6 +2106,7 @@ export class CpcVm implements ICpcVm {
 		y = this.vmInRangeRound(y, -32768, 32767, "DRAW");
 		this.vmDrawMovePlot("DRAW", gPen, gColMode);
 		this.canvas.draw(x, y);
+		this.vmChargeThrottle(CpcVm.cpcGraphicsCostMs);
 	}
 
 	drawr(x: number, y: number, gPen?: number, gColMode?: number): void {
@@ -2111,6 +2114,7 @@ export class CpcVm implements ICpcVm {
 		y = this.vmInRangeRound(y, -32768, 32767, "DRAWR") + this.canvas.getYpos();
 		this.vmDrawMovePlot("DRAWR", gPen, gColMode);
 		this.canvas.draw(x, y);
+		this.vmChargeThrottle(CpcVm.cpcGraphicsCostMs);
 	}
 
 	edit(line: number): void {
@@ -3296,6 +3300,7 @@ export class CpcVm implements ICpcVm {
 		y = this.vmInRangeRound(y, -32768, 32767, "PLOT");
 		this.vmDrawMovePlot("PLOT", gPen, gColMode);
 		this.canvas.plot(x, y);
+		this.vmChargeThrottle(CpcVm.cpcGraphicsCostMs);
 	}
 
 	plotr(x: number, y: number, gPen?: number, gColMode?: number): void {
@@ -3303,6 +3308,7 @@ export class CpcVm implements ICpcVm {
 		y = this.vmInRangeRound(y, -32768, 32767, "PLOTR") + this.canvas.getYpos();
 		this.vmDrawMovePlot("PLOTR", gPen, gColMode);
 		this.canvas.plot(x, y);
+		this.vmChargeThrottle(CpcVm.cpcGraphicsCostMs);
 	}
 
 	// put directly in memory without memory papping
@@ -3642,6 +3648,7 @@ export class CpcVm implements ICpcVm {
 		const win = this.windowDataList[stream];
 
 		if (stream < 8) {
+			this.vmChargeThrottle(CpcVm.cpcPrintCostMs);
 			if (!win.tag) {
 				this.vmDrawUndrawCursor(stream); // undraw
 			}
@@ -4284,12 +4291,14 @@ export class CpcVm implements ICpcVm {
 	test(x: number, y: number): number {
 		x = this.vmInRangeRound(x, -32768, 32767, "TEST");
 		y = this.vmInRangeRound(y, -32768, 32767, "TEST");
+		this.vmChargeThrottle(CpcVm.cpcGraphicsCostMs);
 		return this.canvas.test(x, y);
 	}
 
 	testr(x: number, y: number): number {
 		x = this.vmInRangeRound(x, -32768, 32767, "TESTR") + this.canvas.getXpos();
 		y = this.vmInRangeRound(y, -32768, 32767, "TESTR") + this.canvas.getYpos();
+		this.vmChargeThrottle(CpcVm.cpcGraphicsCostMs);
 		return this.canvas.test(x, y);
 	}
 
