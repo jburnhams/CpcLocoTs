@@ -23,11 +23,12 @@ jobs:
         with:
           node-version: 26.x
           cache: npm
-      - run: npm ci
+      - id: setup
+        run: npm ci
       - run: npm run coverage
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: npm run test:integration
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         name: Docs tests
         working-directory: docs
         run: npm run test
