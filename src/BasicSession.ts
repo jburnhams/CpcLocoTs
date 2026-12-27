@@ -29,6 +29,7 @@ export interface BasicSessionOptions {
 	canvasVm?: ICanvasVm;
 	keyboardTarget?: EventTarget;
 	keyboard?: IKeyboard;
+	shouldIgnoreKey?: (event: KeyboardEvent) => boolean;
 	sound?: ISound;
 	palette?: "color" | "green" | "grey";
 	soundEnabled?: boolean;
@@ -118,7 +119,8 @@ export class BasicSession {
 			this.keyboard = options.keyboard;
 		} else {
 			this.ownKeyboard = new Keyboard({
-				target: options.keyboardTarget || options.canvas
+				target: options.keyboardTarget || options.canvas,
+				shouldIgnoreKey: options.shouldIgnoreKey
 			});
 			this.ownKeyboard.setActive(true);
 			this.keyboard = this.ownKeyboard;

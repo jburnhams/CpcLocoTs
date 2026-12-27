@@ -16,6 +16,7 @@ interface KeyboardOptions {
 	target?: EventTarget,
 	fnOnEscapeHandler?: (key: string, pressedKey: string) => void
 	fnOnKeyDown?: () => void
+	shouldIgnoreKey?: (event: KeyboardEvent) => boolean
 }
 
 export type PressReleaseCpcKey = (event: KeyboardEvent | PointerEvent, cpcKey: number, pressedKey: string, key: string) => void;
@@ -675,7 +676,7 @@ export class Keyboard implements IKeyboard {
 	}
 
 	private onKeydownOrKeyup(event: KeyboardEvent) {
-		if (this.active) {
+		if (this.active && !this.options.shouldIgnoreKey?.(event)) {
 			if (event.type === "keydown") {
 				this.fnKeyboardKeydown(event);
 			} else if (event.type === "keyup") {

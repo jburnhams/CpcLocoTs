@@ -185,12 +185,55 @@ describe('BasicSession Unit Tests', () => {
 		session.loadSource(multiLineLoop);
 		session.run();
 		// Without per-line cost, 10 loop iterations alone would finish in ~17ms.
-		// With 2ms/line across 40+ inner line executions plus loop cost, it stays running past 60ms.
-		vi.advanceTimersByTime(60);
+		// With 4ms/line across 50+ inner line executions plus loop cost (~217ms), it stays running past 100ms.
+		vi.advanceTimersByTime(100);
+		expect(session.getVariables().xR).toBe(0);
+		vi.advanceTimersByTime(200);
+		expect(session.getVariables().xR).toBe(1);
+		expect(session.getVariables().aR).toBe(40);
+	});
+
+	it('charges firmware cost for PRINT, PLOT, and TEST calls at 1x CPC speed', () => {
+		vi.useFakeTimers();
+		const emptyLoop = '10 FOR i=1 TO 10:NEXT\n20 x=1\n30 END';
+		const firmwareLoop = '10 FOR i=1 TO 10:PRINT "A";:PLOT 0,0:t=TEST(0,0):NEXT\n20 x=1\n30 END';
+
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 1 });
+		session.loadSource(emptyLoop);
+		session.run();
+		vi.advanceTimersByTime(50);
+		expect(session.getVariables().xR).toBe(1);
+		session.dispose();
+
+		session = new BasicSession({ canvasVm: new NullCanvas(), debugMode: true, emulationSpeed: 1 });
+		session.loadSource(firmwareLoop);
+		session.run();
+		// 10 iterations * (1.7ms loop + 1.5ms PRINT + 3ms PLOT + 3ms TEST) ≈ 92ms + line cost
+		vi.advanceTimersByTime(50);
 		expect(session.getVariables().xR).toBe(0);
 		vi.advanceTimersByTime(120);
 		expect(session.getVariables().xR).toBe(1);
-		expect(session.getVariables().aR).toBe(40);
+	});
+
+	it('forwards shouldIgnoreKey to Keyboard without swallowing ignored keys', () => {
+		const target = new EventTarget();
+		session = new BasicSession({
+			canvasVm: new NullCanvas(),
+			keyboardTarget: target,
+			shouldIgnoreKey: (event) => event.key === 'Escape'
+		});
+
+		const escEvent = new Event('keydown', { cancelable: true }) as KeyboardEvent;
+		Object.assign(escEvent, { key: 'Escape', code: 'Escape', repeat: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false });
+		target.dispatchEvent(escEvent);
+		expect(escEvent.defaultPrevented).toBe(false);
+		expect(session.keyboard.getKeyFromBuffer()).toBe('');
+
+		const digitEvent = new Event('keydown', { cancelable: true }) as KeyboardEvent;
+		Object.assign(digitEvent, { key: '3', code: 'Digit3', repeat: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false });
+		target.dispatchEvent(digitEvent);
+		expect(digitEvent.defaultPrevented).toBe(true);
+		expect(session.keyboard.getKeyFromBuffer()).toBe('3');
 	});
 
 	it('bypasses throttling while single-stepping and normalizes invalid speeds', () => {
